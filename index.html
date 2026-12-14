@@ -168,22 +168,84 @@
         </div>
       </section>
 
-      <!-- TAB 2: CHI PHÍ (Giai đoạn 3) -->
+      <!-- TAB 2: CHI PHÍ & NGÂN SÁCH -->
       <section id="tab-budget" class="tab-panel">
-        <div class="placeholder-card card">
-          <i class="fa-solid fa-piggy-bank placeholder-icon"></i>
-          <h2>Quản lý Ngân sách &amp; Chi tiêu</h2>
-          <p>Tính năng này sẽ được hoàn thiện ở <strong>Giai đoạn 3</strong> (dự kiến vs thực tế, chia đôi chi phí, biểu đồ VNĐ).</p>
+        <div class="filter-toolbar">
+          <div class="filter-controls">
+            <select id="budget-trip-select" class="filter-select" aria-label="Chọn chuyến đi">
+              <option value="ALL">Tất cả chuyến đi</option>
+            </select>
+            <select id="budget-cat-filter" class="filter-select" aria-label="Lọc hạng mục">
+              <option value="ALL">Tất cả hạng mục</option>
+              <option value="transport">Di chuyển</option>
+              <option value="rental">Thuê xe</option>
+              <option value="homestay">Homestay</option>
+              <option value="food">Ăn uống</option>
+              <option value="ticket">Vé tham quan</option>
+              <option value="other">Khác</option>
+            </select>
+          </div>
+          <button id="add-expense-btn" class="btn btn-primary">
+            <i class="fa-solid fa-plus"></i> Thêm khoản chi
+          </button>
         </div>
+
+        <div id="budget-summary" class="budget-summary-grid"></div>
+
+        <div class="chart-card card">
+          <div class="chart-card-head">
+            <h3><i class="fa-solid fa-chart-column"></i> So sánh Dự kiến &amp; Thực tế theo hạng mục</h3>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="budget-chart"></canvas>
+            <div id="budget-chart-empty" class="chart-empty hidden"></div>
+          </div>
+        </div>
+
+        <p class="expenses-hint">
+          <i class="fa-regular fa-lightbulb"></i> Mẹo: Bấm trực tiếp vào ô số tiền Dự kiến / Thực tế để sửa nhanh và nhấn Enter để lưu.
+        </p>
+        <div id="expenses-list" class="expenses-list"></div>
       </section>
 
-      <!-- TAB 3: ĐỊA ĐIỂM (Giai đoạn 3) -->
+      <!-- TAB 3: ĐỊA ĐIỂM, THUÊ XE, HOMESTAY, QUÁN ĂN -->
       <section id="tab-places" class="tab-panel">
-        <div class="placeholder-card card">
-          <i class="fa-solid fa-map-pin placeholder-icon"></i>
-          <h2>Thuê xe, Homestay, Quán ăn &amp; Địa điểm</h2>
-          <p>Tính năng này sẽ được hoàn thiện ở <strong>Giai đoạn 3</strong> (lưu thẻ địa điểm gắn chuyến đi hoặc danh sách muốn đi).</p>
+        <div class="filter-toolbar">
+          <div class="filter-controls">
+            <select id="places-trip-filter" class="filter-select" aria-label="Lọc theo chuyến đi">
+              <option value="ALL">Tất cả địa điểm</option>
+              <option value="WISHLIST">Danh sách muốn đi (chưa gắn chuyến)</option>
+            </select>
+            <select id="places-cat-filter" class="filter-select" aria-label="Lọc phân loại">
+              <option value="ALL">Tất cả loại</option>
+              <option value="rental">Thuê xe</option>
+              <option value="homestay">Homestay</option>
+              <option value="food">Quán ăn</option>
+              <option value="spot">Địa điểm</option>
+            </select>
+            <select id="places-status-filter" class="filter-select" aria-label="Lọc trạng thái">
+              <option value="ALL">Mọi trạng thái</option>
+              <option value="watching">Đang xem</option>
+              <option value="booked">Đã đặt</option>
+              <option value="visited">Đã đi</option>
+            </select>
+            <select id="places-sort" class="filter-select" aria-label="Sắp xếp">
+              <option value="newest">Mới nhất</option>
+              <option value="price-asc">Giá: Thấp đến cao</option>
+              <option value="price-desc">Giá: Cao đến thấp</option>
+              <option value="rating-desc">Điểm chấm: Cao nhất</option>
+              <option value="status">Theo trạng thái</option>
+            </select>
+          </div>
+          <div class="places-bar-meta">
+            <span id="places-count-text" class="count-pill">0 mục</span>
+            <button id="add-place-btn" class="btn btn-primary">
+              <i class="fa-solid fa-plus"></i> Thêm địa điểm
+            </button>
+          </div>
         </div>
+
+        <div id="places-grid" class="places-grid"></div>
       </section>
 
       <!-- TAB 4: GỬI THƯ (Giai đoạn 4) -->
@@ -296,6 +358,176 @@
     </div>
   </div>
 
+  <!-- MODAL: THÊM / SỬA KHOẢN CHI -->
+  <div id="expense-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="expense-modal"></div>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="expense-modal-title">Thêm khoản chi mới</h3>
+        <button type="button" class="icon-btn" data-close-modal="expense-modal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="expense-form" class="modal-form">
+        <input type="hidden" id="expense-id">
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="expense-trip">Chuyến đi <span class="req">*</span></label>
+            <select id="expense-trip" required></select>
+          </div>
+          <div class="form-group">
+            <label for="expense-category">Hạng mục <span class="req">*</span></label>
+            <select id="expense-category" required>
+              <option value="transport">Di chuyển</option>
+              <option value="rental">Thuê xe</option>
+              <option value="homestay">Homestay</option>
+              <option value="food">Ăn uống</option>
+              <option value="ticket">Vé tham quan</option>
+              <option value="other">Khác</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="expense-name">Tên khoản chi <span class="req">*</span></label>
+          <input type="text" id="expense-name" placeholder="Ví dụ: Vé tàu cao tốc khứ hồi" required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="expense-estimated">Giá dự kiến (VNĐ)</label>
+            <input type="text" inputmode="numeric" id="expense-estimated" placeholder="Ví dụ: 700.000">
+          </div>
+          <div class="form-group">
+            <label for="expense-actual">Giá thực tế (VNĐ)</label>
+            <input type="text" inputmode="numeric" id="expense-actual" placeholder="Ví dụ: 680.000">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="expense-paidby">Ai thanh toán?</label>
+          <select id="expense-paidby">
+            <option value="split">Chia đôi / Quỹ chung</option>
+            <option value="chanxin">Chân Xìn đã trả</option>
+            <option value="hiudia">Hỉu Dìa đã trả</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="expense-note">Ghi chú</label>
+          <textarea id="expense-note" rows="2" placeholder="Đã cọc trước 50%..."></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-soft" data-close-modal="expense-modal">Hủy</button>
+          <button type="submit" id="expense-submit-btn" class="btn btn-primary">Lưu khoản chi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: THÊM / SỬA ĐỊA ĐIỂM -->
+  <div id="place-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="place-modal"></div>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="place-modal-title">Thêm địa điểm mới</h3>
+        <button type="button" class="icon-btn" data-close-modal="place-modal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="place-form" class="modal-form">
+        <input type="hidden" id="place-id">
+
+        <div class="form-group">
+          <label for="place-trip">Gắn với chuyến đi</label>
+          <select id="place-trip">
+            <option value="">Danh sách muốn đi (chưa gắn chuyến)</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="place-category">Phân loại <span class="req">*</span></label>
+            <select id="place-category" required>
+              <option value="rental">Thuê xe</option>
+              <option value="homestay">Homestay</option>
+              <option value="food">Quán ăn</option>
+              <option value="spot">Địa điểm</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="place-status">Trạng thái</label>
+            <select id="place-status">
+              <option value="watching">Đang xem</option>
+              <option value="booked">Đã đặt</option>
+              <option value="visited">Đã đi</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="place-name">Tên địa điểm / quán / dịch vụ <span class="req">*</span></label>
+          <input type="text" id="place-name" placeholder="Ví dụ: Homestay Gió Biển" required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="place-price">Giá tham khảo (VNĐ)</label>
+            <input type="text" inputmode="numeric" id="place-price" placeholder="Ví dụ: 550.000">
+          </div>
+          <div class="form-group">
+            <label for="place-phone">Số điện thoại</label>
+            <input type="tel" id="place-phone" placeholder="Ví dụ: 0901 234 567">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="place-rating">Điểm đánh giá của hai đứa</label>
+          <select id="place-rating">
+            <option value="0">Chưa chấm điểm</option>
+            <option value="5">5/5 tim — Rất thích 💙</option>
+            <option value="4">4/5 tim — Khá ổn</option>
+            <option value="3">3/5 tim — Bình thường</option>
+            <option value="2">2/5 tim — Hơi chê</option>
+            <option value="1">1/5 tim — Không quay lại</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="place-image">Link ảnh (không bắt buộc)</label>
+          <input type="text" id="place-image" placeholder="https://... (bỏ trống sẽ hiện hình minh họa)">
+        </div>
+
+        <div class="form-group">
+          <label for="place-maps">Link Google Maps (không bắt buộc)</label>
+          <input type="text" id="place-maps" placeholder="Để trống web sẽ tự tìm theo tên địa điểm">
+        </div>
+
+        <div class="form-group">
+          <label for="place-review-url">Link review Facebook / Google (không bắt buộc)</label>
+          <input type="text" id="place-review-url" placeholder="https://facebook.com/...">
+        </div>
+
+        <div class="form-group">
+          <label for="place-note">Ghi chú nhanh</label>
+          <textarea id="place-note" rows="2" placeholder="Giờ mở cửa, món nên gọi, giá thuê theo ngày..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="place-review-note">Nhận xét thực tế của hai đứa</label>
+          <textarea id="place-review-note" rows="2" placeholder="Phòng sạch, gần biển, chủ nhà dễ thương..."></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-soft" data-close-modal="place-modal">Hủy</button>
+          <button type="submit" id="place-submit-btn" class="btn btn-primary">Lưu địa điểm</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: XÁC NHẬN XÓA -->
   <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close-modal="confirm-modal"></div>
@@ -314,11 +546,14 @@
     </div>
   </div>
 
-  <!-- Firebase SDK compat (ghim đúng phiên bản 10.14.1) -->
+  <!-- Firebase SDK compat (ghim phiên bản 10.14.1) & Chart.js (ghim phiên bản 4.4.7) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
+  <script src="budget.js"></script>
+  <script src="places.js"></script>
 </body>
 </html>
