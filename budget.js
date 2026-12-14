@@ -1,5 +1,6 @@
 // =========================================================
 // GIAI ĐOẠN 3 - TAB CHI PHÍ & NGÂN SÁCH (budget.js)
+// (Cải tiến: Tách riêng khoản chia đôi và khoản trả riêng)
 // =========================================================
 
 const EXPENSE_CATEGORIES = [
@@ -13,8 +14,8 @@ const EXPENSE_CATEGORIES = [
 
 const PAID_BY_LABELS = {
   split: "Chia đôi / Quỹ chung",
-  chanxin: "Chân Xìn đã trả",
-  hiudia: "Hỉu Dìa đã trả"
+  chanxin: "Chân Xìn trả riêng",
+  hiudia: "Hỉu Dìa trả riêng"
 };
 
 const BudgetState = {
@@ -97,7 +98,6 @@ function syncBudgetTripSelects() {
 
   const trips = AppState.trips || [];
 
-  // Giữ lựa chọn hiện tại hoặc tự chọn chuyến đang xem ở tab Lịch trình
   const validTripIds = new Set(trips.map((t) => t.id));
   if (BudgetState.selectedTripId !== "ALL" && !validTripIds.has(BudgetState.selectedTripId)) {
     if (AppState.selectedTripId && validTripIds.has(AppState.selectedTripId)) {
@@ -142,7 +142,7 @@ function getFilteredExpenses() {
 }
 
 // =========================================================
-// 3. HIỂN THỊ TỔNG QUAN, CHIA ĐÔI, BIỂU ĐỒ & DANH SÁCH
+// 3. HIỂN THỊ TỔNG QUAN, PHÂN BỔ THANH TOÁN, BIỂU ĐỒ & DANH SÁCH
 // =========================================================
 
 function renderBudgetView() {
@@ -150,7 +150,6 @@ function renderBudgetView() {
   const listEl = document.getElementById("expenses-list");
   if (!summaryEl || !listEl) return;
 
-  // Tính tổng theo chuyến đang chọn (không bị ảnh hưởng bởi bộ lọc hạng mục cho thẻ tổng quan)
   const tripExpenses = BudgetState.expenses.filter(
     (item) =>
       BudgetState.selectedTripId === "ALL" ||
@@ -160,22 +159,33 @@ function renderBudgetView() {
 
   let totalEst = 0;
   let totalAct = 0;
-  let chanXinPaid = 0;
-  let hiuDiaPaid = 0;
+  let splitTotal = 0;
+  let chanXinTotal = 0;
+  let hiuDiaTotal = 0;
+  let hasEstimatedFallback = false;
 
   tripExpenses.forEach((item) => {
     const est = parseVND(item.estimated);
     const act = parseVND(item.actual);
     totalEst += est;
     totalAct += act;
-    if (item.paidBy === "chanxin") chanXinPaid += act;
-    if (item.paidBy === "hiudia") hiuDiaPaid += act;
+
+    // Ưu tiên lấy giá thực tế; nếu chưa ghi thực tế thì tạm tính theo giá dự kiến
+    const effectiveAmount = act > 0 ? act : est;
+    if (act === 0 && est > 0) {
+      hasEstimatedFallback = true;
+    }
+
+    if (item.paidBy === "chanxin") {
+      chanXinTotal += effectiveAmount;
+    } else if (item.paidBy === "hiudia") {
+      hiuDiaTotal += effectiveAmount;
+    } else {
+      splitTotal += effectiveAmount;
+    }
   });
 
   const diff = totalAct - totalEst;
-  const baseForSplit = totalAct > 0 ? totalAct : totalEst;
-  const perPerson = Math.round(baseForSplit / 2);
-
   let diffText = "Vừa khít dự kiến";
   let diffClass = "stat-neutral";
   if (totalAct === 0 && totalEst > 0) {
@@ -188,17 +198,39 @@ function renderBudgetView() {
     diffClass = "stat-save";
   }
 
-  let settleNote = totalAct > 0 ? "Tính theo tổng thực tế" : "Tạm tính theo dự kiến";
-  if (chanXinPaid > 0 || hiuDiaPaid > 0) {
-    const gap = Math.round(Math.abs(chanXinPaid - hiuDiaPaid) / 2);
-    if (gap === 0) {
-      settleNote = "Hai đứa đã trả đều nhau 💙";
-    } else if (chanXinPaid > hiuDiaPaid) {
-      settleNote = `Hỉu Dìa gửi Chân Xìn ${formatVND(gap)}`;
-    } else {
-      settleNote = `Chân Xìn gửi Hỉu Dìa ${formatVND(gap)}`;
-    }
+  // Chỉ hiển thị dòng nào có số tiền > 0 (không tự chia đôi khoản trả riêng)
+  const breakdownRows = [];
+  if (splitTotal > 0) {
+    const halfSplit = Math.round(splitTotal / 2);
+    breakdownRows.push(`
+      <div class="split-row">
+        <span>Chia đôi mỗi người <small>(quỹ chung ${formatVND(splitTotal)})</small></span>
+        <strong>${formatVND(halfSplit)}</strong>
+      </div>
+    `);
   }
+  if (chanXinTotal > 0) {
+    breakdownRows.push(`
+      <div class="split-row">
+        <span>Chân Xìn trả riêng</span>
+        <strong>${formatVND(chanXinTotal)}</strong>
+      </div>
+    `);
+  }
+  if (hiuDiaTotal > 0) {
+    breakdownRows.push(`
+      <div class="split-row">
+        <span>Hỉu Dìa trả riêng</span>
+        <strong>${formatVND(hiuDiaTotal)}</strong>
+      </div>
+    `);
+  }
+
+  const breakdownContent =
+    breakdownRows.length === 0
+      ? `<div class="stat-value">0 ₫</div><div class="stat-sub">Chưa có khoản thanh toán</div>`
+      : `<div class="split-breakdown">${breakdownRows.join("")}</div>
+         ${hasEstimatedFallback ? `<div class="stat-sub split-footnote">* Khoản chưa có thực tế đang tạm tính theo dự kiến</div>` : ""}`;
 
   summaryEl.innerHTML = `
     <div class="stat-card card">
@@ -212,9 +244,8 @@ function renderBudgetView() {
       <div class="stat-sub ${diffClass}">${diffText}</div>
     </div>
     <div class="stat-card card stat-highlight">
-      <div class="stat-label"><i class="fa-solid fa-people-arrows"></i> Chia đôi mỗi người</div>
-      <div class="stat-value">${formatVND(perPerson)}</div>
-      <div class="stat-sub">${settleNote}</div>
+      <div class="stat-label"><i class="fa-solid fa-wallet"></i> Phân bổ thanh toán</div>
+      ${breakdownContent}
     </div>
   `;
 
@@ -514,7 +545,7 @@ async function deleteExpense(id) {
 }
 
 // =========================================================
-// 5. GẮN SỰ KIỆN & TỰ ĐỘNG ĐỒNG BỘ VỚI GIAI ĐOẠN 2
+// 5. GẮN SỰ KIỆN & TỰ ĐỘNG ĐỒNG BỘ
 // =========================================================
 
 function bindBudgetEvents() {
@@ -523,8 +554,18 @@ function bindBudgetEvents() {
   const addBtn = document.getElementById("add-expense-btn");
   const form = document.getElementById("expense-form");
   const listEl = document.getElementById("expenses-list");
+  const paidBySelect = document.getElementById("expense-paidby");
 
   if (!tripSelect || !form) return;
+
+  // Cập nhật nhãn rõ nghĩa hơn trong hộp thoại thêm khoản chi
+  if (paidBySelect) {
+    paidBySelect.innerHTML = `
+      <option value="split">Chia đôi / Quỹ chung</option>
+      <option value="chanxin">Chân Xìn trả riêng (không chia)</option>
+      <option value="hiudia">Hỉu Dìa trả riêng (không chia)</option>
+    `;
+  }
 
   tripSelect.addEventListener("change", () => {
     BudgetState.selectedTripId = tripSelect.value;
@@ -539,7 +580,6 @@ function bindBudgetEvents() {
   addBtn.addEventListener("click", () => openExpenseModal());
   form.addEventListener("submit", handleExpenseSubmit);
 
-  // Định dạng tự động ô tiền trong modal khi rời ô
   ["expense-estimated", "expense-actual"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -548,7 +588,6 @@ function bindBudgetEvents() {
     });
   });
 
-  // Sửa trực tiếp giá dự kiến / thực tế trong danh sách
   listEl.addEventListener("focusin", (e) => {
     if (e.target.classList.contains("inline-price-input")) {
       const val = parseVND(e.target.value);
@@ -570,7 +609,6 @@ function bindBudgetEvents() {
     }
   });
 
-  // Nút sửa / xóa trên từng dòng chi phí
   listEl.addEventListener("click", (e) => {
     const editBtn = e.target.closest("[data-edit-expense]");
     if (editBtn) {
@@ -592,7 +630,6 @@ function bindBudgetEvents() {
     }
   });
 
-  // Vẽ lại biểu đồ đúng kích thước khi bấm mở tab Chi phí
   const budgetTabBtn = document.querySelector('.tab-btn[data-tab="budget"]');
   if (budgetTabBtn) {
     budgetTabBtn.addEventListener("click", () => {
@@ -601,7 +638,6 @@ function bindBudgetEvents() {
   }
 }
 
-// Móc đồng bộ khi danh sách chuyến đi thay đổi (không cần sửa app.js)
 window.Stage3Hooks = window.Stage3Hooks || [];
 window.Stage3Hooks.push(syncBudgetTripSelects);
 
