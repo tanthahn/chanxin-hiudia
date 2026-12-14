@@ -1,9 +1,8 @@
 // =========================================================
-// GIAI ĐOẠN 4 - TAB GỬI THƯ + KHÓA HOST + ĐỔI MẬT KHẨU CHÍNH (emails.js v3)
-// - Ép ẩn tuyệt đối tab Gửi thư bằng cả CSS + JS
+// GIAI ĐOẠN 4 - TAB GỬI THƯ + KHÓA HOST + ĐỔI MẬT KHẨU CHÍNH (emails.js v4)
+// - Ẩn tuyệt đối tab Gửi thư khi chưa mở khóa Host
 // - Mở tab Gửi thư: bấm 5 lần vào biểu tượng la bàn trên header (hoặc Ctrl+Shift+E)
-// - Đổi mật khẩu chính ngay từ màn hình khóa: bấm 5 lần vào vòng tròn sóng biển (hoặc Ctrl+Shift+P)
-//   hoặc bấm nút "Đổi mật khẩu chính" trong thanh Host sau khi mở khóa
+// - Đổi mật khẩu chính tại màn hình khóa: bấm 5 lần vào vòng tròn xanh / tiêu đề (hoặc Ctrl+Shift+P)
 // =========================================================
 
 const EMAIL_TEMPLATES = [
@@ -207,9 +206,9 @@ function enforceEmailTabVisibility() {
 }
 
 function injectEmailStyles() {
-  if (document.getElementById("emails-v3-styles")) return;
+  if (document.getElementById("emails-v4-styles")) return;
   const style = document.createElement("style");
-  style.id = "emails-v3-styles";
+  style.id = "emails-v4-styles";
   style.textContent = `
     /* Ẩn tuyệt đối tab Gửi thư khi chưa mở khóa Host */
     body:not(.host-emails-unlocked) [data-tab="emails"],
@@ -220,10 +219,20 @@ function injectEmailStyles() {
       display: none !important;
     }
 
-    /* Đảm bảo modal Passcode / Đổi mật khẩu luôn nổi lên trên cả màn hình khóa */
-    #em-host-gate-modal,
-    #em-mainpass-modal {
-      z-index: 99999 !important;
+    /* Đảm bảo modal Passcode & Đổi mật khẩu luôn nổi lên trên cả màn hình khóa */
+    #em-host-gate-modal:not(.hidden),
+    #em-mainpass-modal:not(.hidden) {
+      position: fixed !important;
+      inset: 0 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      z-index: 999999 !important;
+    }
+
+    #em-host-gate-modal.hidden,
+    #em-mainpass-modal.hidden {
+      display: none !important;
     }
 
     .em-host-bar {
@@ -1056,7 +1065,6 @@ function openMainPassModal() {
     emailInput.value = rememberedEmail;
   }
 
-  // Nếu mở từ màn hình khóa (chưa mở khóa Host), hiện thêm ô Passcode Host để chống người khác đổi
   if (!isLoggedIn || !EmailState.hostUnlocked) {
     hostGroup.classList.remove("hidden");
   } else {
@@ -1124,7 +1132,6 @@ async function handleMainPassSubmit(e) {
       } catch (err) {}
     }
 
-    // Kiểm tra Passcode Host nếu đang đổi từ màn hình khóa
     if ((startedSignedOut || !EmailState.hostUnlocked) && db) {
       const doc = await db.collection("settings").doc("emailConfig").get();
       const storedHash = doc.exists && doc.data() ? doc.data().hostPasscodeHash || "" : "";
@@ -1145,7 +1152,6 @@ async function handleMainPassSubmit(e) {
 
     await user.updatePassword(newPass);
 
-    // Khóa lại sau khi đổi từ màn hình khóa để test mở bằng mật khẩu mới ngay
     if (startedSignedOut) {
       await auth.signOut();
     }
@@ -1180,7 +1186,7 @@ async function handleMainPassSubmit(e) {
 }
 
 // =========================================================
-// 4. MỞ KHÓA / KHÓA TAB GỬI THƯ & CỬA BÍ MẬT 5 LẦN BẤM
+// 4. MỞ KHÓA / KHÓA TAB GỬI THƯ & CỬA BÍ MẬT 5 LẦN BẤM (BẢN SỬA v4)
 // =========================================================
 
 function unlockHostEmails() {
@@ -1222,7 +1228,6 @@ function bindSecretHostTriggers() {
   if (window._hostSecretListenersBound) return;
   window._hostSecretListenersBound = true;
 
-  // Bắt sự kiện click tập trung (chắc chắn ăn dù cấu trúc class thay đổi)
   document.addEventListener("click", (e) => {
     const target = e.target;
     if (!target || !target.closest) return;
@@ -1248,11 +1253,18 @@ function bindSecretHostTriggers() {
       return;
     }
 
-    // 2. Khi ĐANG Ở MÀN HÌNH KHÓA: bấm 5 lần vào biểu tượng vòng tròn sóng biển để Đổi mật khẩu chính
-    const hitLockLogo = target.closest(
-      ".lock-icon, .lock-logo, #lock-screen .fa-water, #lock-screen i, .lock-card .icon-circle, .auth-icon, .login-icon"
-    );
-    if (hitLockLogo && !target.closest("button, input, form")) {
+    // 2. Khi ĐANG Ở MÀN HÌNH KHÓA: bấm 5 lần vào vòng tròn xanh hoặc tiêu đề trên thẻ khóa
+    if (target.closest("input, textarea, select, button, a, label, #em-mainpass-modal, #em-host-gate-modal")) {
+      return;
+    }
+
+    const rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null;
+    const isPageBackdrop =
+      target === document.body ||
+      target === document.documentElement ||
+      (rect && rect.height > window.innerHeight * 0.72);
+
+    if (!isPageBackdrop) {
       const now = Date.now();
       if (now - EmailState.lockLastTap > 2500) EmailState.lockTapCount = 0;
       EmailState.lockLastTap = now;
@@ -1265,9 +1277,9 @@ function bindSecretHostTriggers() {
     }
   });
 
-  // Phím tắt nhanh trên máy tính:
+  // Phím tắt trên máy tính:
   // - Ctrl + Shift + E: Mở tab Gửi thư (khi đã đăng nhập)
-  // - Ctrl + Shift + P: Mở hộp thoại Đổi mật khẩu chính (cả ở màn hình khóa lẫn bên trong)
+  // - Ctrl + Shift + P: Mở khung Đổi mật khẩu chính (cả ngoài màn hình khóa lẫn bên trong)
   document.addEventListener("keydown", (e) => {
     if (!e.ctrlKey || !e.shiftKey || !e.key) return;
     const key = e.key.toLowerCase();
