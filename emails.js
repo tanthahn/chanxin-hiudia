@@ -1,8 +1,9 @@
 // =========================================================
-// GIAI ĐOẠN 4 - TAB GỬI THƯ + KHÓA RIÊNG CHO HOST (emails.js)
-// - Mặc định ẩn hoàn toàn tab Gửi thư với mọi người có link
-// - Mở khóa bằng cách bấm 5 lần vào biểu tượng la bàn (hoặc Ctrl+Shift+E)
-// - Passcode lưu dạng mã băm SHA-256 trên Firestore (không lộ trên GitHub)
+// GIAI ĐOẠN 4 - TAB GỬI THƯ + KHÓA HOST + ĐỔI MẬT KHẨU CHÍNH (emails.js v3)
+// - Ép ẩn tuyệt đối tab Gửi thư bằng cả CSS + JS
+// - Mở tab Gửi thư: bấm 5 lần vào biểu tượng la bàn trên header (hoặc Ctrl+Shift+E)
+// - Đổi mật khẩu chính ngay từ màn hình khóa: bấm 5 lần vào vòng tròn sóng biển (hoặc Ctrl+Shift+P)
+//   hoặc bấm nút "Đổi mật khẩu chính" trong thanh Host sau khi mở khóa
 // =========================================================
 
 const EMAIL_TEMPLATES = [
@@ -90,6 +91,7 @@ const EMAIL_TEMPLATES = [
 ];
 
 const HOST_SALT = "chanxin-hiudia-host-passcode-v1:";
+const AUTH_EMAIL_STORAGE_KEY = "cx_hd_auth_email";
 
 const EmailState = {
   hostUnlocked: false,
@@ -97,8 +99,11 @@ const EmailState = {
   gateMode: "unlock", // "setup" | "unlock" | "change"
   failedAttempts: 0,
   lockoutUntil: 0,
-  tapCount: 0,
-  lastTapTime: 0,
+
+  headerTapCount: 0,
+  headerLastTap: 0,
+  lockTapCount: 0,
+  lockLastTap: 0,
 
   activeGroup: "invite",
   selectedTemplateId: "invite-boarding",
@@ -117,21 +122,110 @@ const EmailState = {
 };
 
 // =========================================================
-// 1. ẨN NGAY TAB GỬI THƯ TRƯỚC KHI VẼ GIAO DIỆN & CSS
+// 1. TIỆN ÍCH AN TOÀN & ÉP ẨN TUYỆT ĐỐI TAB GỬI THƯ
 // =========================================================
 
+function emailEscape(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function emNotify(msg, type = "info") {
+  if (typeof showToast === "function") {
+    showToast(msg, type);
+  } else {
+    alert(msg);
+  }
+}
+
+function emOpenModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove("hidden");
+  el.style.removeProperty("display");
+}
+
+function emCloseModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add("hidden");
+}
+
+function getEmailTabButtons() {
+  const found = new Set();
+  document
+    .querySelectorAll('[data-tab="emails"], [data-tab="email"], [data-tab="letters"], [data-target="tab-emails"]')
+    .forEach((el) => found.add(el));
+
+  document.querySelectorAll("button, a, .tab-btn").forEach((el) => {
+    if (el.closest("#tab-emails, #em-host-gate-modal, #em-mainpass-modal")) return;
+    const text = (el.textContent || "").trim().toLowerCase();
+    if (text === "gửi thư" || text === "gui thu") {
+      found.add(el);
+    }
+  });
+  return Array.from(found);
+}
+
+function getEmailTabPanel() {
+  return document.getElementById("tab-emails") || document.getElementById("tab-email");
+}
+
+function enforceEmailTabVisibility() {
+  const buttons = getEmailTabButtons();
+  const panel = getEmailTabPanel();
+
+  if (EmailState.hostUnlocked) {
+    document.body && document.body.classList.add("host-emails-unlocked");
+    buttons.forEach((btn) => {
+      btn.classList.add("host-unlocked");
+      btn.removeAttribute("hidden");
+      btn.style.removeProperty("display");
+    });
+    if (panel) {
+      panel.classList.add("host-unlocked");
+      panel.removeAttribute("hidden");
+      panel.style.removeProperty("display");
+    }
+  } else {
+    document.body && document.body.classList.remove("host-emails-unlocked");
+    buttons.forEach((btn) => {
+      btn.classList.remove("host-unlocked");
+      btn.setAttribute("hidden", "hidden");
+      btn.style.setProperty("display", "none", "important");
+    });
+    if (panel) {
+      panel.classList.remove("host-unlocked");
+      panel.setAttribute("hidden", "hidden");
+      panel.style.setProperty("display", "none", "important");
+    }
+  }
+}
+
 function injectEmailStyles() {
-  if (document.getElementById("emails-v2-styles")) return;
+  if (document.getElementById("emails-v3-styles")) return;
   const style = document.createElement("style");
-  style.id = "emails-v2-styles";
+  style.id = "emails-v3-styles";
   style.textContent = `
     /* Ẩn tuyệt đối tab Gửi thư khi chưa mở khóa Host */
+    body:not(.host-emails-unlocked) [data-tab="emails"],
+    body:not(.host-emails-unlocked) [data-tab="email"],
+    body:not(.host-emails-unlocked) #tab-emails,
     .tab-btn[data-tab="emails"]:not(.host-unlocked),
     #tab-emails:not(.host-unlocked) {
       display: none !important;
     }
 
-    /* Thanh trạng thái chế độ Host */
+    /* Đảm bảo modal Passcode / Đổi mật khẩu luôn nổi lên trên cả màn hình khóa */
+    #em-host-gate-modal,
+    #em-mainpass-modal {
+      z-index: 99999 !important;
+    }
+
     .em-host-bar {
       display: flex;
       align-items: center;
@@ -190,10 +284,9 @@ function injectEmailStyles() {
       background: #e6f2ff;
     }
 
-    /* Modal nhập Passcode Host */
     .em-gate-note {
       font-size: 0.86rem;
-      color: var(--text-muted);
+      color: var(--text-muted, #5c738a);
       line-height: 1.5;
       margin-bottom: 14px;
     }
@@ -215,9 +308,7 @@ function injectEmailStyles() {
       gap: 18px;
     }
 
-    .em-config-card {
-      padding: 16px 20px;
-    }
+    .em-config-card { padding: 16px 20px; }
 
     .em-config-head {
       display: flex;
@@ -269,9 +360,7 @@ function injectEmailStyles() {
       gap: 12px;
     }
 
-    .em-config-body .em-span-2 {
-      grid-column: 1 / -1;
-    }
+    .em-config-body .em-span-2 { grid-column: 1 / -1; }
 
     .em-config-actions {
       grid-column: 1 / -1;
@@ -295,9 +384,7 @@ function injectEmailStyles() {
       align-items: start;
     }
 
-    .em-panel {
-      padding: 20px;
-    }
+    .em-panel { padding: 20px; }
 
     .em-panel-title {
       font-family: 'Quicksand', sans-serif;
@@ -453,10 +540,7 @@ function injectEmailStyles() {
       border-top: 1px solid var(--border-soft);
     }
 
-    .em-preview-sticky {
-      position: sticky;
-      top: 74px;
-    }
+    .em-preview-sticky { position: sticky; top: 74px; }
 
     .em-preview-meta {
       background: var(--ocean-50);
@@ -470,9 +554,7 @@ function injectEmailStyles() {
       gap: 4px;
     }
 
-    .em-preview-meta div strong {
-      color: var(--ocean-800);
-    }
+    .em-preview-meta div strong { color: var(--ocean-800); }
 
     .em-preview-frame-wrap {
       border: 1.5px solid var(--border-soft);
@@ -489,9 +571,7 @@ function injectEmailStyles() {
       background: #f1f7fd;
     }
 
-    .em-history-card {
-      padding: 20px;
-    }
+    .em-history-card { padding: 20px; }
 
     .em-history-list {
       display: flex;
@@ -510,10 +590,7 @@ function injectEmailStyles() {
       background: #fafdff;
     }
 
-    .em-history-info {
-      flex: 1;
-      min-width: 0;
-    }
+    .em-history-info { flex: 1; min-width: 0; }
 
     .em-history-top {
       display: flex;
@@ -543,46 +620,27 @@ function injectEmailStyles() {
     }
 
     @media (max-width: 960px) {
-      .em-workspace {
-        grid-template-columns: 1fr;
-      }
-
-      .em-preview-sticky {
-        position: static;
-      }
+      .em-workspace { grid-template-columns: 1fr; }
+      .em-preview-sticky { position: static; }
     }
 
     @media (max-width: 640px) {
-      .em-config-body {
-        grid-template-columns: 1fr;
-      }
-
-      .em-templates-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .em-history-item {
-        flex-direction: column;
-        align-items: stretch;
-      }
-
-      .em-history-actions {
-        justify-content: flex-end;
-      }
-
-      .em-preview-iframe {
-        height: 460px;
-      }
+      .em-config-body { grid-template-columns: 1fr; }
+      .em-templates-grid { grid-template-columns: 1fr; }
+      .em-history-item { flex-direction: column; align-items: stretch; }
+      .em-history-actions { justify-content: flex-end; }
+      .em-preview-iframe { height: 460px; }
     }
   `;
   document.head.appendChild(style);
 }
 
-// Ẩn ngay lập tức khi file vừa nạp để không bị nháy tab Gửi thư
+// Chạy ẩn ngay lập tức khi nạp file
 injectEmailStyles();
+enforceEmailTabVisibility();
 
 // =========================================================
-// 2. CƠ CHẾ CỬA BÍ MẬT & PASSCODE HOST (SHA-256)
+// 2. PASSCODE HOST (SHA-256) & ĐỔI MẬT KHẨU CHÍNH (FIREBASE AUTH)
 // =========================================================
 
 async function hashHostPasscode(raw) {
@@ -594,6 +652,30 @@ async function hashHostPasscode(raw) {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+function getRememberedAuthEmail() {
+  if (typeof auth !== "undefined" && auth && auth.currentUser && auth.currentUser.email) {
+    try {
+      localStorage.setItem(AUTH_EMAIL_STORAGE_KEY, auth.currentUser.email);
+    } catch (e) {}
+    return auth.currentUser.email;
+  }
+  const globals = [
+    window.AUTH_EMAIL,
+    window.APP_AUTH_EMAIL,
+    window.SHARED_EMAIL,
+    window.LOGIN_EMAIL,
+    window.FIREBASE_AUTH_EMAIL
+  ];
+  for (const g of globals) {
+    if (typeof g === "string" && g.includes("@")) return g.trim();
+  }
+  try {
+    return localStorage.getItem(AUTH_EMAIL_STORAGE_KEY) || "";
+  } catch (e) {
+    return "";
+  }
 }
 
 function injectHostGateModal() {
@@ -620,8 +702,8 @@ function injectHostGateModal() {
 
       <form id="em-gate-form" class="modal-form">
         <div class="form-group hidden" id="em-gate-old-group">
-          <label for="em-gate-old">Passcode hiện tại <span class="req">*</span></label>
-          <input type="password" id="em-gate-old" autocomplete="off" placeholder="Nhập Passcode đang dùng...">
+          <label for="em-gate-old">Passcode Host hiện tại <span class="req">*</span></label>
+          <input type="password" id="em-gate-old" autocomplete="off" placeholder="Nhập Passcode Host đang dùng...">
         </div>
 
         <div class="form-group">
@@ -645,7 +727,7 @@ function injectHostGateModal() {
   document.body.appendChild(modal);
 
   modal.querySelectorAll("[data-close-gate]").forEach((el) => {
-    el.addEventListener("click", () => closeModal("em-host-gate-modal"));
+    el.addEventListener("click", () => emCloseModal("em-host-gate-modal"));
   });
 
   document.getElementById("em-gate-form").addEventListener("submit", handleHostGateSubmit);
@@ -667,28 +749,27 @@ async function openHostGateModal(requestedMode = "auto") {
   if (typeof auth === "undefined" || !auth || !auth.currentUser || !db) return;
 
   if (!navigator.onLine) {
-    showToast("Cần kết nối mạng để xác thực Passcode Host.", "error");
+    emNotify("Cần kết nối mạng để xác thực Passcode Host.", "error");
     return;
   }
 
   injectHostGateModal();
   showGateError("");
 
-  // Đọc trạng thái hash hiện tại từ Firestore
   try {
     const doc = await db.collection("settings").doc("emailConfig").get();
     const data = doc.exists ? doc.data() || {} : {};
     EmailState.hostPasscodeHash = data.hostPasscodeHash || "";
   } catch (err) {
-    showToast(translateFirebaseError(err), "error");
+    emNotify(typeof translateFirebaseError === "function" ? translateFirebaseError(err) : "Lỗi đọc dữ liệu xác thực.", "error");
     return;
   }
 
   let mode = requestedMode;
   if (mode === "auto") {
     if (EmailState.hostUnlocked) {
-      const tabBtn = document.querySelector('.tab-btn[data-tab="emails"]');
-      if (tabBtn) tabBtn.click();
+      const btns = getEmailTabButtons();
+      if (btns[0]) btns[0].click();
       return;
     }
     mode = EmailState.hostPasscodeHash ? "unlock" : "setup";
@@ -713,27 +794,27 @@ async function openHostGateModal(requestedMode = "auto") {
   if (mode === "setup") {
     titleEl.innerHTML = `<i class="fa-solid fa-key"></i> Tạo Passcode riêng cho Host`;
     noteEl.textContent =
-      "Đây là lần đầu mở khu vực Gửi thư ẩn. Hãy đặt Passcode riêng (từ 4 ký tự/số trở lên) — chỉ người biết Passcode này mới mở được tab Gửi thư.";
+      "Đây là lần đầu mở khu vực Gửi thư ẩn. Hãy đặt Passcode riêng (từ 4 ký tự/số trở lên) — chỉ bạn mới mở được tab Gửi thư và đổi mật khẩu chính.";
     oldGroup.classList.add("hidden");
     oldInput.required = false;
-    mainLabel.innerHTML = `Passcode mới <span class="req">*</span>`;
+    mainLabel.innerHTML = `Passcode Host mới <span class="req">*</span>`;
     mainInput.placeholder = "Ít nhất 4 ký tự hoặc số...";
     confirmGroup.classList.remove("hidden");
     confirmInput.required = true;
     submitBtn.textContent = "Lưu Passcode & Mở";
   } else if (mode === "change") {
     titleEl.innerHTML = `<i class="fa-solid fa-key"></i> Đổi Passcode Host`;
-    noteEl.textContent = "Nhập Passcode đang dùng và đặt lại Passcode mới của riêng bạn.";
+    noteEl.textContent = "Nhập Passcode Host đang dùng và đặt lại Passcode mới của riêng bạn.";
     oldGroup.classList.remove("hidden");
     oldInput.required = true;
-    mainLabel.innerHTML = `Passcode mới <span class="req">*</span>`;
+    mainLabel.innerHTML = `Passcode Host mới <span class="req">*</span>`;
     mainInput.placeholder = "Ít nhất 4 ký tự hoặc số...";
     confirmGroup.classList.remove("hidden");
     confirmInput.required = true;
     submitBtn.textContent = "Cập nhật Passcode";
   } else {
     titleEl.innerHTML = `<i class="fa-solid fa-shield-halved"></i> Mở khóa tab Gửi thư`;
-    noteEl.textContent = "Khu vực này được ẩn riêng cho Host. Vui lòng nhập Passcode để tiếp tục.";
+    noteEl.textContent = "Khu vực này được ẩn riêng cho Host. Nhập Passcode Host để mở.";
     oldGroup.classList.add("hidden");
     oldInput.required = false;
     mainLabel.innerHTML = `Passcode Host <span class="req">*</span>`;
@@ -743,7 +824,7 @@ async function openHostGateModal(requestedMode = "auto") {
     submitBtn.textContent = "Mở khóa";
   }
 
-  openModal("em-host-gate-modal");
+  emOpenModal("em-host-gate-modal");
   setTimeout(() => {
     (mode === "change" ? oldInput : mainInput).focus();
   }, 80);
@@ -793,16 +874,16 @@ async function handleHostGateSubmit(e) {
         );
 
       EmailState.hostPasscodeHash = newHash;
-      closeModal("em-host-gate-modal");
+      emCloseModal("em-host-gate-modal");
       unlockHostEmails();
-      showToast("Đã đặt Passcode riêng và mở khóa tab Gửi thư! 🔐", "success");
+      emNotify("Đã đặt Passcode riêng và mở khóa tab Gửi thư! 🔐", "success");
       return;
     }
 
     if (EmailState.gateMode === "change") {
       const oldHash = await hashHostPasscode(oldVal);
       if (oldHash !== EmailState.hostPasscodeHash) {
-        showGateError("Passcode hiện tại chưa đúng.");
+        showGateError("Passcode Host hiện tại chưa đúng.");
         return;
       }
       if (mainVal.length < 4) {
@@ -827,12 +908,11 @@ async function handleHostGateSubmit(e) {
         );
 
       EmailState.hostPasscodeHash = newHash;
-      closeModal("em-host-gate-modal");
-      showToast("Đã đổi Passcode Host thành công! 🔐", "success");
+      emCloseModal("em-host-gate-modal");
+      emNotify("Đã đổi Passcode Host thành công! 🔐", "success");
       return;
     }
 
-    // Chế độ "unlock"
     const enteredHash = await hashHostPasscode(mainVal);
     if (enteredHash !== EmailState.hostPasscodeHash) {
       EmailState.failedAttempts += 1;
@@ -841,15 +921,15 @@ async function handleHostGateSubmit(e) {
         EmailState.failedAttempts = 0;
         showGateError("Nhập sai 5 lần liên tiếp. Tạm khóa trong 30 giây.");
       } else {
-        showGateError("Passcode chưa đúng, vui lòng thử lại.");
+        showGateError("Passcode Host chưa đúng, vui lòng thử lại.");
       }
       return;
     }
 
     EmailState.failedAttempts = 0;
-    closeModal("em-host-gate-modal");
+    emCloseModal("em-host-gate-modal");
     unlockHostEmails();
-    showToast("Đã mở khóa khu vực Gửi thư của Host! 💙", "success");
+    emNotify("Đã mở khóa khu vực Gửi thư của Host! 💙", "success");
   } catch (err) {
     showGateError(err && err.message ? err.message : "Có lỗi xảy ra, vui lòng thử lại.");
   } finally {
@@ -858,14 +938,254 @@ async function handleHostGateSubmit(e) {
   }
 }
 
+// =========================================================
+// 3. MODAL ĐỔI MẬT KHẨU CHÍNH (TỪ MÀN HÌNH KHÓA HOẶC THANH HOST)
+// =========================================================
+
+function injectMainPassModal() {
+  if (document.getElementById("em-mainpass-modal")) return;
+
+  const modal = document.createElement("div");
+  modal.id = "em-mainpass-modal";
+  modal.className = "modal hidden";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+
+  modal.innerHTML = `
+    <div class="modal-backdrop" data-close-mp="true"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-lock"></i> Đổi mật khẩu chính của sổ</h3>
+        <button type="button" class="icon-btn" data-close-mp="true">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <p id="em-mp-note" class="em-gate-note">
+        Mật khẩu chính dùng để mở khóa vào sổ hành trình (tối thiểu 6 ký tự theo quy định Firebase). Sau khi đổi, nhớ báo mật khẩu mới cho Hỉu Dìa nhé!
+      </p>
+      <div id="em-mp-error" class="em-gate-error hidden"></div>
+
+      <form id="em-mp-form" class="modal-form">
+        <div class="form-group hidden" id="em-mp-email-group">
+          <label for="em-mp-email">Email tài khoản Firebase <span class="req">*</span></label>
+          <input type="email" id="em-mp-email" placeholder="Nhập email đăng nhập Firebase (chỉ cần nhập 1 lần trên máy mới)...">
+        </div>
+
+        <div class="form-group">
+          <label for="em-mp-old">Mật khẩu chính hiện tại <span class="req">*</span></label>
+          <input type="password" id="em-mp-old" autocomplete="current-password" placeholder="Nhập mật khẩu đang dùng để mở sổ..." required>
+        </div>
+
+        <div class="form-group hidden" id="em-mp-host-group">
+          <label for="em-mp-host">Passcode Host (nếu đã tạo)</label>
+          <input type="password" id="em-mp-host" autocomplete="off" placeholder="Nhập Passcode Host để xác nhận quyền...">
+        </div>
+
+        <div class="form-group">
+          <label for="em-mp-new">Mật khẩu chính mới (ít nhất 6 ký tự) <span class="req">*</span></label>
+          <input type="password" id="em-mp-new" autocomplete="new-password" placeholder="Nhập mật khẩu mới..." required>
+        </div>
+
+        <div class="form-group">
+          <label for="em-mp-confirm">Nhập lại mật khẩu mới <span class="req">*</span></label>
+          <input type="password" id="em-mp-confirm" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới..." required>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-soft" data-close-mp="true">Hủy</button>
+          <button type="submit" id="em-mp-submit" class="btn btn-primary">Lưu mật khẩu mới</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  modal.querySelectorAll("[data-close-mp]").forEach((el) => {
+    el.addEventListener("click", () => emCloseModal("em-mainpass-modal"));
+  });
+
+  document.getElementById("em-mp-form").addEventListener("submit", handleMainPassSubmit);
+}
+
+function showMainPassError(msg) {
+  const errEl = document.getElementById("em-mp-error");
+  if (!errEl) return;
+  if (!msg) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  } else {
+    errEl.textContent = msg;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function openMainPassModal() {
+  if (!navigator.onLine) {
+    emNotify("Cần có kết nối mạng để đổi mật khẩu chính.", "error");
+    return;
+  }
+
+  injectMainPassModal();
+  showMainPassError("");
+
+  const isLoggedIn = typeof auth !== "undefined" && auth && Boolean(auth.currentUser);
+  const rememberedEmail = getRememberedAuthEmail();
+
+  const emailGroup = document.getElementById("em-mp-email-group");
+  const emailInput = document.getElementById("em-mp-email");
+  const hostGroup = document.getElementById("em-mp-host-group");
+  const oldInput = document.getElementById("em-mp-old");
+  const hostInput = document.getElementById("em-mp-host");
+  const newInput = document.getElementById("em-mp-new");
+  const confirmInput = document.getElementById("em-mp-confirm");
+
+  oldInput.value = "";
+  hostInput.value = "";
+  newInput.value = "";
+  confirmInput.value = "";
+
+  if (!isLoggedIn && !rememberedEmail) {
+    emailGroup.classList.remove("hidden");
+    emailInput.required = true;
+    emailInput.value = "";
+  } else {
+    emailGroup.classList.add("hidden");
+    emailInput.required = false;
+    emailInput.value = rememberedEmail;
+  }
+
+  // Nếu mở từ màn hình khóa (chưa mở khóa Host), hiện thêm ô Passcode Host để chống người khác đổi
+  if (!isLoggedIn || !EmailState.hostUnlocked) {
+    hostGroup.classList.remove("hidden");
+  } else {
+    hostGroup.classList.add("hidden");
+  }
+
+  emOpenModal("em-mainpass-modal");
+  setTimeout(() => {
+    (!isLoggedIn && !rememberedEmail ? emailInput : oldInput).focus();
+  }, 80);
+}
+
+async function handleMainPassSubmit(e) {
+  e.preventDefault();
+  showMainPassError("");
+
+  if (typeof auth === "undefined" || !auth) {
+    showMainPassError("Chưa kết nối được dịch vụ xác thực Firebase.");
+    return;
+  }
+
+  const emailVal = (document.getElementById("em-mp-email").value || "").trim() || getRememberedAuthEmail();
+  const oldPass = document.getElementById("em-mp-old").value || "";
+  const hostPass = (document.getElementById("em-mp-host").value || "").trim();
+  const newPass = document.getElementById("em-mp-new").value || "";
+  const confirmPass = document.getElementById("em-mp-confirm").value || "";
+
+  if (!emailVal || !emailVal.includes("@")) {
+    showMainPassError("Thiếu email tài khoản Firebase. Hãy mở khóa vào sổ 1 lần để web tự nhớ, hoặc nhập đúng email đăng nhập Firebase.");
+    return;
+  }
+  if (newPass.length < 6) {
+    showMainPassError("Mật khẩu chính mới phải có ít nhất 6 ký tự (quy định của Firebase).");
+    return;
+  }
+  if (newPass !== confirmPass) {
+    showMainPassError("Hai ô mật khẩu mới chưa khớp nhau.");
+    return;
+  }
+  if (newPass === oldPass) {
+    showMainPassError("Mật khẩu mới đang trùng với mật khẩu cũ.");
+    return;
+  }
+
+  const submitBtn = document.getElementById("em-mp-submit");
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Đang cập nhật...";
+
+  const startedSignedOut = !auth.currentUser;
+
+  try {
+    let user = auth.currentUser;
+
+    if (startedSignedOut) {
+      const credRes = await auth.signInWithEmailAndPassword(emailVal, oldPass);
+      user = credRes.user;
+    } else {
+      const cred = firebase.auth.EmailAuthProvider.credential(user.email || emailVal, oldPass);
+      await user.reauthenticateWithCredential(cred);
+    }
+
+    if (user && user.email) {
+      try {
+        localStorage.setItem(AUTH_EMAIL_STORAGE_KEY, user.email);
+      } catch (err) {}
+    }
+
+    // Kiểm tra Passcode Host nếu đang đổi từ màn hình khóa
+    if ((startedSignedOut || !EmailState.hostUnlocked) && db) {
+      const doc = await db.collection("settings").doc("emailConfig").get();
+      const storedHash = doc.exists && doc.data() ? doc.data().hostPasscodeHash || "" : "";
+      if (storedHash) {
+        if (!hostPass) {
+          if (startedSignedOut) await auth.signOut();
+          showMainPassError("Vui lòng nhập Passcode Host để xác nhận quyền đổi mật khẩu chính.");
+          return;
+        }
+        const enteredHash = await hashHostPasscode(hostPass);
+        if (enteredHash !== storedHash) {
+          if (startedSignedOut) await auth.signOut();
+          showMainPassError("Passcode Host chưa đúng — chỉ Host mới được phép đổi mật khẩu chính.");
+          return;
+        }
+      }
+    }
+
+    await user.updatePassword(newPass);
+
+    // Khóa lại sau khi đổi từ màn hình khóa để test mở bằng mật khẩu mới ngay
+    if (startedSignedOut) {
+      await auth.signOut();
+    }
+
+    emCloseModal("em-mainpass-modal");
+    emNotify(
+      startedSignedOut
+        ? "Đã đổi mật khẩu chính thành công! Bạn hãy nhập mật khẩu mới để mở khóa nhé 🔐"
+        : "Đã đổi mật khẩu chính thành công! Lần đăng nhập sau hãy dùng mật khẩu mới 🔐",
+      "success"
+    );
+  } catch (err) {
+    if (startedSignedOut && auth.currentUser) {
+      try {
+        await auth.signOut();
+      } catch (ignore) {}
+    }
+    const code = err && err.code ? err.code : "";
+    if (code === "auth/wrong-password" || code === "auth/invalid-credential" || code === "auth/invalid-login-credentials") {
+      showMainPassError("Mật khẩu chính hiện tại chưa đúng.");
+    } else if (code === "auth/weak-password") {
+      showMainPassError("Mật khẩu mới quá yếu (cần ít nhất 6 ký tự).");
+    } else if (code === "auth/too-many-requests") {
+      showMainPassError("Thử sai quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.");
+    } else {
+      showMainPassError(err && err.message ? err.message : "Không thể đổi mật khẩu lúc này.");
+    }
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Lưu mật khẩu mới";
+  }
+}
+
+// =========================================================
+// 4. MỞ KHÓA / KHÓA TAB GỬI THƯ & CỬA BÍ MẬT 5 LẦN BẤM
+// =========================================================
+
 function unlockHostEmails() {
   EmailState.hostUnlocked = true;
-
-  const tabBtn = document.querySelector('.tab-btn[data-tab="emails"]');
-  const panel = document.getElementById("tab-emails");
-
-  if (tabBtn) tabBtn.classList.add("host-unlocked");
-  if (panel) panel.classList.add("host-unlocked");
+  enforceEmailTabVisibility();
 
   mountEmailTabUI();
   bindEmailEvents();
@@ -873,7 +1193,8 @@ function unlockHostEmails() {
   subscribeEmailData();
   syncEmailTripSelect();
 
-  if (tabBtn) tabBtn.click();
+  const btns = getEmailTabButtons();
+  if (btns[0]) btns[0].click();
 }
 
 function lockHostEmails(silent = false) {
@@ -881,73 +1202,90 @@ function lockHostEmails(silent = false) {
   EmailState.hostUnlocked = false;
   cleanupEmailData();
 
-  const tabBtn = document.querySelector('.tab-btn[data-tab="emails"]');
-  const panel = document.getElementById("tab-emails");
-  const isCurrentlyViewing = panel && panel.classList.contains("active");
+  const panel = getEmailTabPanel();
+  const isViewing = panel && panel.classList.contains("active");
 
-  if (tabBtn) tabBtn.classList.remove("host-unlocked");
-  if (panel) {
-    panel.classList.remove("host-unlocked");
-    panel.innerHTML = "";
-  }
+  if (panel) panel.innerHTML = "";
+  enforceEmailTabVisibility();
 
-  if (isCurrentlyViewing) {
+  if (isViewing) {
     const itinBtn = document.querySelector('.tab-btn[data-tab="itinerary"]');
     if (itinBtn) itinBtn.click();
   }
 
-  if (wasUnlocked && !silent && typeof showToast === "function") {
-    showToast("Đã ẩn và khóa lại tab Gửi thư! 🔒", "info");
+  if (wasUnlocked && !silent) {
+    emNotify("Đã ẩn và khóa lại tab Gửi thư! 🔒", "info");
   }
 }
 
 function bindSecretHostTriggers() {
-  // 1. Bấm nhanh 5 lần vào biểu tượng la bàn ở góc trên bên trái
-  const brandIcon = document.querySelector(".brand-icon");
-  if (brandIcon && !brandIcon.dataset.hostBound) {
-    brandIcon.dataset.hostBound = "1";
-    brandIcon.addEventListener("click", () => {
-      if (typeof auth === "undefined" || !auth || !auth.currentUser) return;
-      const now = Date.now();
-      if (now - EmailState.lastTapTime > 2500) {
-        EmailState.tapCount = 0;
-      }
-      EmailState.lastTapTime = now;
-      EmailState.tapCount += 1;
+  if (window._hostSecretListenersBound) return;
+  window._hostSecretListenersBound = true;
 
-      if (EmailState.tapCount >= 5) {
-        EmailState.tapCount = 0;
-        openHostGateModal("auto");
-      }
-    });
-  }
+  // Bắt sự kiện click tập trung (chắc chắn ăn dù cấu trúc class thay đổi)
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!target || !target.closest) return;
 
-  // 2. Phím tắt dự phòng trên máy tính: Ctrl + Shift + E
-  if (!window._hostShortcutBound) {
-    window._hostShortcutBound = true;
-    document.addEventListener("keydown", (e) => {
-      if (e.ctrlKey && e.shiftKey && e.key && e.key.toLowerCase() === "e") {
-        if (typeof auth !== "undefined" && auth && auth.currentUser) {
-          e.preventDefault();
+    const isSignedIn = typeof auth !== "undefined" && auth && Boolean(auth.currentUser);
+
+    // 1. Khi ĐÃ đăng nhập: bấm 5 lần vào biểu tượng la bàn / logo trên thanh tiêu đề để mở Tab Gửi thư
+    if (isSignedIn) {
+      const hitHeaderLogo = target.closest(
+        ".brand-icon, .logo-icon, .app-logo, .header-logo, header .fa-compass, .app-header .fa-compass, .topbar .fa-compass"
+      );
+      if (hitHeaderLogo) {
+        const now = Date.now();
+        if (now - EmailState.headerLastTap > 2500) EmailState.headerTapCount = 0;
+        EmailState.headerLastTap = now;
+        EmailState.headerTapCount += 1;
+
+        if (EmailState.headerTapCount >= 5) {
+          EmailState.headerTapCount = 0;
           openHostGateModal("auto");
         }
       }
-    });
-  }
+      return;
+    }
+
+    // 2. Khi ĐANG Ở MÀN HÌNH KHÓA: bấm 5 lần vào biểu tượng vòng tròn sóng biển để Đổi mật khẩu chính
+    const hitLockLogo = target.closest(
+      ".lock-icon, .lock-logo, #lock-screen .fa-water, #lock-screen i, .lock-card .icon-circle, .auth-icon, .login-icon"
+    );
+    if (hitLockLogo && !target.closest("button, input, form")) {
+      const now = Date.now();
+      if (now - EmailState.lockLastTap > 2500) EmailState.lockTapCount = 0;
+      EmailState.lockLastTap = now;
+      EmailState.lockTapCount += 1;
+
+      if (EmailState.lockTapCount >= 5) {
+        EmailState.lockTapCount = 0;
+        openMainPassModal();
+      }
+    }
+  });
+
+  // Phím tắt nhanh trên máy tính:
+  // - Ctrl + Shift + E: Mở tab Gửi thư (khi đã đăng nhập)
+  // - Ctrl + Shift + P: Mở hộp thoại Đổi mật khẩu chính (cả ở màn hình khóa lẫn bên trong)
+  document.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || !e.shiftKey || !e.key) return;
+    const key = e.key.toLowerCase();
+    const isSignedIn = typeof auth !== "undefined" && auth && Boolean(auth.currentUser);
+
+    if (key === "e" && isSignedIn) {
+      e.preventDefault();
+      openHostGateModal("auto");
+    } else if (key === "p") {
+      e.preventDefault();
+      openMainPassModal();
+    }
+  });
 }
 
 // =========================================================
-// 3. XÂY DỰNG NỘI DUNG EMAIL HTML (TƯƠNG THÍCH TỐT VỚI GMAIL)
+// 5. XÂY DỰNG NỘI DUNG EMAIL HTML (TƯƠNG THÍCH TỐT VỚI GMAIL)
 // =========================================================
-
-function emailEscape(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function formatTextToHtml(str) {
   return emailEscape(str).replace(/\n/g, "<br>");
@@ -973,7 +1311,6 @@ function buildEmailHtml(formData) {
   const messageHtml = formatTextToHtml(formData.message || "");
   const extraLabel = emailEscape(tpl.defaultExtraLabel || "Ghi chú");
   const extraText = formatTextToHtml(formData.extra || "");
-
   const trip = formData.trip || null;
 
   const headerGradient =
@@ -1144,11 +1481,11 @@ function buildEmailHtml(formData) {
 }
 
 // =========================================================
-// 4. DỰNG GIAO DIỆN TAB GỬI THƯ (CHỈ KHI HOST ĐÃ MỞ KHÓA)
+// 6. DỰNG GIAO DIỆN TAB GỬI THƯ (CHỈ KHI HOST ĐÃ MỞ KHÓA)
 // =========================================================
 
 function mountEmailTabUI() {
-  const panel = document.getElementById("tab-emails");
+  const panel = getEmailTabPanel();
   if (!panel || document.getElementById("em-root")) return;
 
   panel.innerHTML = `
@@ -1157,11 +1494,14 @@ function mountEmailTabUI() {
       <div class="em-host-bar">
         <div class="em-host-bar-info">
           <i class="fa-solid fa-user-shield"></i>
-          <span>Chế độ Host đang mở · Tab Gửi thư sẽ tự ẩn lại khi tải lại trang</span>
+          <span>Chế độ Host · Tab Gửi thư sẽ tự ẩn lại khi tải lại trang</span>
         </div>
         <div class="em-host-bar-actions">
+          <button type="button" id="em-change-mainpass-btn" class="em-host-btn">
+            <i class="fa-solid fa-lock"></i> Đổi mật khẩu chính
+          </button>
           <button type="button" id="em-change-passcode-btn" class="em-host-btn">
-            <i class="fa-solid fa-key"></i> Đổi Passcode
+            <i class="fa-solid fa-key"></i> Đổi Passcode Host
           </button>
           <button type="button" id="em-lock-host-btn" class="em-host-btn lock-now">
             <i class="fa-solid fa-eye-slash"></i> Ẩn &amp; Khóa ngay
@@ -1354,13 +1694,13 @@ function mountEmailTabUI() {
     `;
     document.body.appendChild(modal);
     modal.querySelectorAll("[data-close-em-modal]").forEach((el) => {
-      el.addEventListener("click", () => closeModal("em-history-modal"));
+      el.addEventListener("click", () => emCloseModal("em-history-modal"));
     });
   }
 }
 
 // =========================================================
-// 5. ĐỒNG BỘ DỮ LIỆU FIRESTORE (CHỈ KHI ĐÃ MỞ KHÓA)
+// 7. ĐỒNG BỘ DỮ LIỆU FIRESTORE & HIỂN THỊ
 // =========================================================
 
 function subscribeEmailData() {
@@ -1389,7 +1729,7 @@ function subscribeEmailData() {
         renderQuickRecipients();
       },
       (err) => {
-        showToast(translateFirebaseError(err), "error");
+        emNotify(typeof translateFirebaseError === "function" ? translateFirebaseError(err) : "Lỗi tải cấu hình thư.", "error");
       }
     );
 
@@ -1408,7 +1748,7 @@ function subscribeEmailData() {
         renderEmailHistory();
       },
       (err) => {
-        showToast(translateFirebaseError(err), "error");
+        emNotify(typeof translateFirebaseError === "function" ? translateFirebaseError(err) : "Lỗi tải lịch sử thư.", "error");
       }
     );
 }
@@ -1437,7 +1777,7 @@ function syncEmailTripSelect() {
     `<option value="">Không đính kèm chuyến đi</option>`,
     ...trips.map(
       (t) =>
-        `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} — ${escapeHtml(t.destination)} (${formatDateShortVN(t.startDate)})</option>`
+        `<option value="${emailEscape(t.id)}">${emailEscape(t.name)} — ${emailEscape(t.destination)} (${formatDateShortVN(t.startDate)})</option>`
     )
   ].join("");
 
@@ -1450,16 +1790,11 @@ function syncEmailTripSelect() {
   updateEmailPreview();
 }
 
-// =========================================================
-// 6. HIỂN THỊ TRẠNG THÁI, MẪU THƯ, XEM TRƯỚC & LỊCH SỬ
-// =========================================================
-
 function renderEmailConfigStatus() {
   const dot = document.getElementById("em-status-dot");
   const title = document.getElementById("em-status-title");
   const sub = document.getElementById("em-status-sub");
   const cfg = EmailState.config;
-
   if (!dot) return;
 
   const isReady = Boolean(cfg.scriptUrl && cfg.secretToken);
@@ -1495,12 +1830,12 @@ function renderQuickRecipients() {
   const chips = [];
   if (EmailState.config.hiudiaEmail) {
     chips.push(
-      `<button type="button" class="em-chip-btn" data-quick-to="hiudia">💙 Gửi Hỉu Dìa (${escapeHtml(EmailState.config.hiudiaEmail)})</button>`
+      `<button type="button" class="em-chip-btn" data-quick-to="hiudia">💙 Gửi Hỉu Dìa (${emailEscape(EmailState.config.hiudiaEmail)})</button>`
     );
   }
   if (EmailState.config.chanxinEmail) {
     chips.push(
-      `<button type="button" class="em-chip-btn" data-quick-to="chanxin">🌊 Gửi Chân Xìn (${escapeHtml(EmailState.config.chanxinEmail)})</button>`
+      `<button type="button" class="em-chip-btn" data-quick-to="chanxin">🌊 Gửi Chân Xìn (${emailEscape(EmailState.config.chanxinEmail)})</button>`
     );
   }
 
@@ -1523,8 +1858,8 @@ function renderTemplateCards() {
       return `
         <button type="button" class="em-tpl-card ${active}" data-em-tpl="${t.id}">
           <span class="em-tpl-icon"><i class="fa-solid ${t.icon}"></i></span>
-          <span class="em-tpl-name">${escapeHtml(t.name)}</span>
-          <span class="em-tpl-desc">${escapeHtml(t.desc)}</span>
+          <span class="em-tpl-name">${emailEscape(t.name)}</span>
+          <span class="em-tpl-desc">${emailEscape(t.desc)}</span>
         </button>
       `;
     })
@@ -1628,19 +1963,19 @@ function renderEmailHistory() {
         <div class="em-history-item">
           <div class="em-history-info">
             <div class="em-history-top">
-              <span class="badge ${badgeCls}">${escapeHtml(tpl.name)}</span>
-              <span class="em-history-subject">${escapeHtml(item.subject || "(Không tiêu đề)")}</span>
+              <span class="badge ${badgeCls}">${emailEscape(tpl.name)}</span>
+              <span class="em-history-subject">${emailEscape(item.subject || "(Không tiêu đề)")}</span>
             </div>
             <div class="em-history-sub">
-              <i class="fa-regular fa-paper-plane"></i> Tới: <strong>${escapeHtml(item.toEmail)}</strong> ·
+              <i class="fa-regular fa-paper-plane"></i> Tới: <strong>${emailEscape(item.toEmail)}</strong> ·
               <i class="fa-regular fa-clock"></i> ${formatSentTimeVN(item.sentAt)}
             </div>
           </div>
           <div class="em-history-actions">
-            <button type="button" class="btn btn-soft btn-sm" data-view-history="${escapeHtml(item.id)}">
+            <button type="button" class="btn btn-soft btn-sm" data-view-history="${emailEscape(item.id)}">
               <i class="fa-regular fa-eye"></i> Xem lại
             </button>
-            <button type="button" class="icon-btn" data-del-history="${escapeHtml(item.id)}" title="Xóa khỏi lịch sử">
+            <button type="button" class="icon-btn" data-del-history="${emailEscape(item.id)}" title="Xóa khỏi lịch sử">
               <i class="fa-regular fa-trash-can"></i>
             </button>
           </div>
@@ -1651,13 +1986,13 @@ function renderEmailHistory() {
 }
 
 // =========================================================
-// 7. LƯU CẤU HÌNH & GỬI THƯ QUA GOOGLE APPS SCRIPT
+// 8. LƯU CẤU HÌNH, GỬI THƯ & GẮN SỰ KIỆN
 // =========================================================
 
 async function handleSaveEmailConfig(e) {
   e.preventDefault();
   if (!navigator.onLine) {
-    showToast("Đang mất mạng, không thể lưu cấu hình.", "error");
+    emNotify("Đang mất mạng, không thể lưu cấu hình.", "error");
     return;
   }
 
@@ -1668,7 +2003,7 @@ async function handleSaveEmailConfig(e) {
   const chanxinEmail = document.getElementById("em-cfg-chanxin").value.trim();
 
   if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/i.test(scriptUrl)) {
-    showToast("Link chưa đúng định dạng Apps Script (bắt đầu bằng https://script.google.com/macros/s/... và kết thúc bằng /exec).", "error");
+    emNotify("Link chưa đúng định dạng Apps Script (bắt đầu bằng https://script.google.com/macros/s/... và kết thúc bằng /exec).", "error");
     return;
   }
 
@@ -1693,9 +2028,9 @@ async function handleSaveEmailConfig(e) {
       );
     EmailState.settingsOpen = false;
     document.getElementById("em-config-form").classList.add("hidden");
-    showToast("Đã lưu cấu hình trạm gửi thư an toàn trên Firestore! 💙", "success");
+    emNotify("Đã lưu cấu hình trạm gửi thư an toàn trên Firestore! 💙", "success");
   } catch (err) {
-    showToast(translateFirebaseError(err), "error");
+    emNotify(typeof translateFirebaseError === "function" ? translateFirebaseError(err) : "Lỗi lưu cấu hình.", "error");
   } finally {
     btn.disabled = false;
     btn.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình`;
@@ -1707,24 +2042,24 @@ async function handleSendEmail(e) {
   if (EmailState.isSending) return;
 
   if (!navigator.onLine) {
-    showToast("Đang mất mạng, không thể gửi thư lúc này.", "error");
+    emNotify("Đang mất mạng, không thể gửi thư lúc này.", "error");
     return;
   }
 
   const cfg = EmailState.config;
   if (!cfg.scriptUrl || !cfg.secretToken) {
     document.getElementById("em-config-form").classList.remove("hidden");
-    showToast('Bạn cần dán link Google Apps Script vào mục "Cài đặt trạm gửi" trước nhé!', "error");
+    emNotify('Bạn cần dán link Google Apps Script vào mục "Cài đặt trạm gửi" trước nhé!', "error");
     return;
   }
 
   const data = collectCurrentEmailData();
   if (!data.toEmail || !data.toEmail.includes("@")) {
-    showToast("Vui lòng nhập đúng địa chỉ email người nhận.", "error");
+    emNotify("Vui lòng nhập đúng địa chỉ email người nhận.", "error");
     return;
   }
   if (!data.subject || !data.message.trim()) {
-    showToast("Vui lòng nhập đầy đủ tiêu đề và nội dung lời nhắn.", "error");
+    emNotify("Vui lòng nhập đầy đủ tiêu đề và nội dung lời nhắn.", "error");
     return;
   }
 
@@ -1770,9 +2105,9 @@ async function handleSendEmail(e) {
       typeof result.remainingQuota === "number"
         ? ` (Còn ${result.remainingQuota} thư hôm nay)`
         : "";
-    showToast(`Đã gửi thư thành công tới ${data.toEmail}! 💌${quotaNote}`, "success");
+    emNotify(`Đã gửi thư thành công tới ${data.toEmail}! 💌${quotaNote}`, "success");
   } catch (err) {
-    showToast(err && err.message ? err.message : "Gửi thư thất bại, kiểm tra lại link Apps Script hoặc mã bí mật.", "error");
+    emNotify(err && err.message ? err.message : "Gửi thư thất bại, kiểm tra lại link Apps Script hoặc mã bí mật.", "error");
   } finally {
     EmailState.isSending = false;
     sendBtn.disabled = false;
@@ -1782,24 +2117,21 @@ async function handleSendEmail(e) {
 
 async function deleteSentEmail(id) {
   if (!navigator.onLine) {
-    showToast("Đang mất mạng, chưa thể xóa lịch sử.", "error");
+    emNotify("Đang mất mạng, chưa thể xóa lịch sử.", "error");
     return;
   }
   try {
     await db.collection("sentEmails").doc(id).delete();
-    showToast("Đã xóa thư khỏi lịch sử.", "info");
+    emNotify("Đã xóa thư khỏi lịch sử.", "info");
   } catch (err) {
-    showToast(translateFirebaseError(err), "error");
+    emNotify(typeof translateFirebaseError === "function" ? translateFirebaseError(err) : "Lỗi xóa lịch sử.", "error");
   }
 }
-
-// =========================================================
-// 8. GẮN SỰ KIỆN & KHỞI CHẠY
-// =========================================================
 
 function bindEmailEvents() {
   const lockBtn = document.getElementById("em-lock-host-btn");
   const changePassBtn = document.getElementById("em-change-passcode-btn");
+  const changeMainPassBtn = document.getElementById("em-change-mainpass-btn");
   const toggleBtn = document.getElementById("em-toggle-config-btn");
   const cfgForm = document.getElementById("em-config-form");
   const composeForm = document.getElementById("em-compose-form");
@@ -1812,6 +2144,7 @@ function bindEmailEvents() {
 
   if (lockBtn) lockBtn.addEventListener("click", () => lockHostEmails(false));
   if (changePassBtn) changePassBtn.addEventListener("click", () => openHostGateModal("change"));
+  if (changeMainPassBtn) changeMainPassBtn.addEventListener("click", () => openMainPassModal());
 
   toggleBtn.addEventListener("click", () => {
     EmailState.settingsOpen = cfgForm.classList.contains("hidden");
@@ -1852,7 +2185,7 @@ function bindEmailEvents() {
 
   resetBtn.addEventListener("click", () => {
     applyTemplateToForm(EmailState.selectedTemplateId);
-    showToast("Đã khôi phục nội dung mẫu gốc!", "info");
+    emNotify("Đã khôi phục nội dung mẫu gốc!", "info");
   });
 
   ["em-to-email", "em-from-name", "em-to-name", "em-subject", "em-headline", "em-message", "em-extra"].forEach((id) => {
@@ -1872,11 +2205,11 @@ function bindEmailEvents() {
       if (item) {
         document.getElementById("em-hist-modal-title").textContent = item.subject || "Xem lại bức thư";
         document.getElementById("em-hist-modal-meta").innerHTML = `
-          <div><strong>Tới:</strong> ${escapeHtml(item.toEmail)}</div>
+          <div><strong>Tới:</strong> ${emailEscape(item.toEmail)}</div>
           <div><strong>Thời gian gửi:</strong> ${formatSentTimeVN(item.sentAt)}</div>
         `;
         document.getElementById("em-hist-modal-iframe").srcdoc = item.htmlBody || "";
-        openModal("em-history-modal");
+        emOpenModal("em-history-modal");
       }
       return;
     }
@@ -1884,7 +2217,7 @@ function bindEmailEvents() {
     const delBtn = e.target.closest("[data-del-history]");
     if (delBtn) {
       const item = EmailState.history.find((x) => x.id === delBtn.dataset.delHistory);
-      if (item) {
+      if (item && typeof openConfirmModal === "function") {
         openConfirmModal(
           "Xóa khỏi lịch sử?",
           `Xóa bản lưu của thư "${item.subject}" khỏi lịch sử? (Thư đã gửi trong Gmail người nhận vẫn giữ nguyên.)`,
@@ -1918,8 +2251,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (typeof auth !== "undefined" && auth) {
     auth.onAuthStateChanged((user) => {
+      if (user && user.email) {
+        try {
+          localStorage.setItem(AUTH_EMAIL_STORAGE_KEY, user.email);
+        } catch (e) {}
+      }
       if (!user) {
         lockHostEmails(true);
+      } else {
+        enforceEmailTabVisibility();
       }
     });
   }
