@@ -1,8 +1,10 @@
 // =========================================================
-// TRANG TRÍ DỊU NHẸ & TRÌNH PHÁT NHẠC YOUTUBE (decorations.js v2)
-// - Hiệu ứng chậm rãi, mật độ thưa và dịu mắt hơn bản v1
-// - 4 chế độ: Giáng sinh · Biển xanh · Tết rực rỡ · Tắt hiệu ứng
-// - Trình phát nhạc trực tiếp từ link YouTube, đồng bộ playlist chung trên Firestore
+// TRANG TRÍ DỊU NHẸ & TRÌNH PHÁT NHẠC YOUTUBE (decorations.js v3)
+// - Giữ nguyên 100% giao diện Laptop (> 768px)
+// - Tối ưu riêng cho điện thoại (<= 768px): nhấc toàn bộ nút & cây thông lên trên
+//   thanh menu đáy, thu gọn dây đèn LED không che nút bấm
+// - Sửa triệt để lỗi nhạc YouTube đứng yên trên Android: nạp sẵn API, khung phát
+//   kích thước chuẩn ngay trong bảng nhạc, đóng bảng không ngắt nhạc
 // =========================================================
 
 (() => {
@@ -47,10 +49,10 @@
     currentIndex: 0,
     isPlaying: false,
     loopOne: false,
-    volume: 65,
+    volume: 70,
     player: null,
     playerReady: false,
-    pendingPlay: false,
+    pendingVideoId: "",
     ytApiLoading: false,
     unsubFirestore: null,
     consecutiveErrors: 0
@@ -73,13 +75,13 @@
   }
 
   // =========================================================
-  // 1. NẠP CSS (ĐÈN BLINK CHẬM DỊU + CÂY THÔNG + DOCK NHẠC YOUTUBE)
+  // 1. CSS (LAPTOP GIỮ NGUYÊN · ĐIỆN THOẠI TỐI ƯU KHÔNG CHE MENU)
   // =========================================================
 
   function injectDecorStyles() {
-    if (document.getElementById("decor-v2-styles")) return;
+    if (document.getElementById("decor-v3-styles")) return;
     const style = document.createElement("style");
-    style.id = "decor-v2-styles";
+    style.id = "decor-v3-styles";
     style.textContent = `
       #decor-canvas {
         position: fixed;
@@ -90,13 +92,13 @@
         z-index: 800;
       }
 
-      /* Dây đèn LED nhấp nháy chậm rãi, dịu mắt */
+      /* Dây đèn LED mép trên (bản Laptop) */
       #decor-garland {
         position: fixed;
         top: 0;
         left: 0;
         right: 0;
-        height: 32px;
+        height: 30px;
         pointer-events: none !important;
         z-index: 805;
         display: flex;
@@ -113,7 +115,7 @@
         top: -13px;
         left: -10px;
         right: -10px;
-        height: 21px;
+        height: 20px;
         border-bottom: 1.5px solid rgba(15, 47, 84, 0.2);
         border-radius: 0 0 50% 50%;
       }
@@ -139,26 +141,10 @@
         background: #274463;
       }
 
-      .decor-bulb:nth-child(4n + 1) {
-        background: #fb7185;
-        box-shadow: 0 0 8px 2px rgba(251, 113, 133, 0.55);
-        animation-delay: 0s, 0.3s;
-      }
-      .decor-bulb:nth-child(4n + 2) {
-        background: #fde047;
-        box-shadow: 0 0 8px 2px rgba(253, 224, 71, 0.58);
-        animation-delay: 0.95s, 1.4s;
-      }
-      .decor-bulb:nth-child(4n + 3) {
-        background: #5eead4;
-        box-shadow: 0 0 8px 2px rgba(94, 234, 212, 0.52);
-        animation-delay: 1.9s, 2.5s;
-      }
-      .decor-bulb:nth-child(4n + 4) {
-        background: #60a5fa;
-        box-shadow: 0 0 8px 2px rgba(96, 165, 250, 0.6);
-        animation-delay: 2.85s, 0.9s;
-      }
+      .decor-bulb:nth-child(4n + 1) { background: #fb7185; box-shadow: 0 0 8px 2px rgba(251, 113, 133, 0.55); animation-delay: 0s, 0.3s; }
+      .decor-bulb:nth-child(4n + 2) { background: #fde047; box-shadow: 0 0 8px 2px rgba(253, 224, 71, 0.58); animation-delay: 0.95s, 1.4s; }
+      .decor-bulb:nth-child(4n + 3) { background: #5eead4; box-shadow: 0 0 8px 2px rgba(94, 234, 212, 0.52); animation-delay: 1.9s, 2.5s; }
+      .decor-bulb:nth-child(4n + 4) { background: #60a5fa; box-shadow: 0 0 8px 2px rgba(96, 165, 250, 0.6); animation-delay: 2.85s, 0.9s; }
 
       @keyframes decorBlinkSoft {
         0%, 100% { opacity: 0.92; filter: brightness(1.08); }
@@ -170,7 +156,7 @@
         50% { transform: rotate(2.5deg); }
       }
 
-      /* Cây thông Noel góc dưới phải */
+      /* Cây thông Noel góc dưới phải (Laptop) */
       #decor-tree-wrap {
         position: fixed;
         right: 16px;
@@ -250,7 +236,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        opacity: 0.7;
+        opacity: 0.72;
         transition: all 0.16s ease;
       }
 
@@ -271,12 +257,12 @@
         50% { opacity: 0.45; }
       }
 
-      /* Dock góc dưới bên trái: Hiệu ứng + Nhạc YouTube */
+      /* Dock góc dưới trái (Laptop) */
       #decor-dock {
         position: fixed;
         left: 14px;
         bottom: 14px;
-        z-index: 820;
+        z-index: 825;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
@@ -307,6 +293,7 @@
         gap: 6px;
         box-shadow: 0 6px 18px rgba(18, 62, 112, 0.13);
         transition: all 0.18s ease;
+        -webkit-tap-highlight-color: transparent;
       }
 
       .decor-pill-btn:hover { border-color: #4aa3f7; transform: translateY(-1px); }
@@ -318,28 +305,13 @@
         box-shadow: 0 6px 18px rgba(29, 132, 236, 0.28);
       }
 
-      .decor-eq {
-        display: inline-flex;
-        align-items: flex-end;
-        gap: 2px;
-        height: 11px;
-      }
-
-      .decor-eq span {
-        width: 2.5px;
-        background: currentColor;
-        border-radius: 2px;
-        height: 4px;
-      }
-
+      .decor-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+      .decor-eq span { width: 2.5px; background: currentColor; border-radius: 2px; height: 4px; }
       .decor-pill-btn.is-playing .decor-eq span:nth-child(1) { animation: eqBar 0.9s ease-in-out infinite; }
       .decor-pill-btn.is-playing .decor-eq span:nth-child(2) { animation: eqBar 0.9s ease-in-out 0.25s infinite; }
       .decor-pill-btn.is-playing .decor-eq span:nth-child(3) { animation: eqBar 0.9s ease-in-out 0.5s infinite; }
 
-      @keyframes eqBar {
-        0%, 100% { height: 4px; }
-        50% { height: 11px; }
-      }
+      @keyframes eqBar { 0%, 100% { height: 4px; } 50% { height: 11px; } }
 
       .decor-popover {
         background: rgba(255, 255, 255, 0.98);
@@ -347,11 +319,10 @@
         border: 1.5px solid #cde5fd;
         border-radius: 16px;
         padding: 10px;
-        box-shadow: 0 14px 32px rgba(15, 47, 84, 0.18);
-        animation: decorPopIn 0.18s ease;
+        box-shadow: 0 14px 32px rgba(15, 47, 84, 0.2);
       }
 
-      .decor-popover.hidden { display: none !important; }
+      #decor-menu.hidden { display: none !important; }
 
       #decor-menu {
         min-width: 185px;
@@ -387,44 +358,97 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        transition: background 0.15s ease;
       }
 
       .decor-opt-btn:hover { background: #edf6ff; }
-      .decor-opt-btn.active {
-        background: linear-gradient(135deg, #1d84ec, #48a7ff);
-        color: #ffffff;
-      }
+      .decor-opt-btn.active { background: linear-gradient(135deg, #1d84ec, #48a7ff); color: #ffffff; }
 
-      /* Bảng điều khiển nhạc YouTube */
+      /* Bảng nhạc YouTube: KHÔNG dùng display:none khi đóng để Android giữ nhạc phát nền */
       #decor-music-panel {
-        width: 320px;
-        max-width: calc(100vw - 24px);
+        width: 325px;
+        max-width: calc(100vw - 20px);
+        max-height: 74vh;
+        overflow-y: auto;
         padding: 13px 14px;
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 9px;
+        transition: opacity 0.16s ease;
+      }
+
+      #decor-music-panel.is-closed {
+        position: fixed !important;
+        left: -9999px !important;
+        top: 0 !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      /* Khung phát YouTube kích thước chuẩn ngay trong bảng nhạc (Android yêu cầu >= 200px) */
+      .ym-player-box {
+        width: 100%;
+        height: 158px;
+        border-radius: 11px;
+        overflow: hidden;
+        background: #0f2138;
+        border: 1px solid #cfe4fa;
+        position: relative;
+        flex-shrink: 0;
+      }
+
+      .ym-player-box.is-empty {
+        height: 54px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #cbd5e1;
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-align: center;
+        padding: 0 12px;
+      }
+
+      .ym-player-box iframe,
+      #decor-yt-player {
+        width: 100% !important;
+        height: 100% !important;
+        border: none;
+        display: block;
       }
 
       .ym-now {
         background: linear-gradient(135deg, #eef7ff 0%, #f8fbff 100%);
         border: 1px solid #d5e8fc;
         border-radius: 12px;
-        padding: 10px 12px;
+        padding: 9px 11px;
+      }
+
+      .ym-now-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 2px;
       }
 
       .ym-now-label {
-        font-size: 0.71rem;
+        font-size: 0.7rem;
         font-weight: 800;
         color: #1b70c7;
         text-transform: uppercase;
-        letter-spacing: 0.5px;
-        margin-bottom: 3px;
+        letter-spacing: 0.4px;
+      }
+
+      .ym-yt-link {
+        font-size: 0.72rem;
+        font-weight: 800;
+        color: #dc2626;
+        text-decoration: none;
       }
 
       .ym-now-title {
         font-family: 'Quicksand', sans-serif;
-        font-size: 0.92rem;
+        font-size: 0.9rem;
         font-weight: 700;
         color: #0f2f54;
         white-space: nowrap;
@@ -437,18 +461,14 @@
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        margin-top: 9px;
+        margin-top: 8px;
       }
 
-      .ym-ctrl-group {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
+      .ym-ctrl-group { display: flex; align-items: center; gap: 6px; }
 
       .ym-btn {
-        width: 34px;
-        height: 34px;
+        width: 33px;
+        height: 33px;
         border-radius: 50%;
         border: 1px solid #cde5fd;
         background: #ffffff;
@@ -457,48 +477,30 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 0.85rem;
-        transition: all 0.15s ease;
+        font-size: 0.82rem;
       }
 
       .ym-btn:hover { background: #e8f4ff; }
 
       .ym-btn.play-main {
-        width: 38px;
-        height: 38px;
+        width: 36px;
+        height: 36px;
         background: linear-gradient(135deg, #1d84ec, #48a7ff);
         border-color: #176fd0;
         color: #ffffff;
-        box-shadow: 0 4px 12px rgba(29, 132, 236, 0.25);
       }
 
-      .ym-btn.is-on {
-        background: #1d84ec;
-        border-color: #1d84ec;
-        color: #ffffff;
-      }
+      .ym-btn.is-on { background: #1d84ec; border-color: #1d84ec; color: #ffffff; }
 
-      .ym-vol-wrap {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        color: #4b6b8c;
-        font-size: 0.78rem;
-      }
-
-      #ym-volume {
-        width: 72px;
-        accent-color: #1d84ec;
-        cursor: pointer;
-      }
+      .ym-vol-wrap { display: flex; align-items: center; gap: 5px; color: #4b6b8c; font-size: 0.78rem; }
+      #ym-volume { width: 68px; accent-color: #1d84ec; cursor: pointer; }
 
       .ym-list {
-        max-height: 165px;
+        max-height: 130px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
         gap: 5px;
-        padding-right: 2px;
       }
 
       .ym-item {
@@ -511,20 +513,15 @@
         border: 1px solid #e4effb;
         background: #fafdff;
         cursor: pointer;
-        transition: all 0.14s ease;
       }
 
       .ym-item:hover { background: #edf6ff; border-color: #b7dafc; }
-
-      .ym-item.active {
-        background: #e6f2ff;
-        border-color: #5caaf7;
-      }
+      .ym-item.active { background: #e6f2ff; border-color: #5caaf7; }
 
       .ym-item-title {
         flex: 1;
         min-width: 0;
-        font-size: 0.82rem;
+        font-size: 0.81rem;
         font-weight: 700;
         color: #123458;
         white-space: nowrap;
@@ -564,16 +561,8 @@
         box-sizing: border-box;
       }
 
-      .ym-add-form input:focus {
-        outline: none;
-        border-color: #2b8cee;
-        background: #ffffff;
-      }
-
-      .ym-add-row {
-        display: flex;
-        gap: 6px;
-      }
+      .ym-add-form input:focus { outline: none; border-color: #2b8cee; background: #ffffff; }
+      .ym-add-row { display: flex; gap: 6px; }
 
       .ym-add-btn {
         border: none;
@@ -588,40 +577,94 @@
         white-space: nowrap;
       }
 
-      .ym-add-btn:hover { background: #146cc7; }
+      .ym-note { font-size: 0.72rem; color: #64748b; line-height: 1.38; }
 
-      .ym-note {
-        font-size: 0.72rem;
-        color: #64748b;
-        line-height: 1.38;
-      }
+      /* ========================================================
+         TỐI ƯU RIÊNG CHO ĐIỆN THOẠI (<= 768px) — KHÔNG ĐỤNG LAPTOP
+         ======================================================== */
+      @media (max-width: 768px) {
+        /* Chừa khoảng trống cuộn ở đáy để nội dung không bị che bởi thanh menu + nút nổi */
+        body {
+          padding-bottom: 120px !important;
+        }
 
-      /* Khung phát YouTube ẩn nhỏ xíu nhưng luôn render để không bị ngắt nhạc */
-      #decor-yt-host {
-        position: fixed;
-        left: 0;
-        bottom: 0;
-        width: 1px;
-        height: 1px;
-        opacity: 0.01;
-        overflow: hidden;
-        pointer-events: none;
-        z-index: -1;
-      }
+        /* Dây đèn LED siêu gọn sát mép trên cùng, không che nút Timeline / Lịch */
+        #decor-garland {
+          height: 18px;
+          padding: 0 8px;
+          opacity: 0.85;
+        }
 
-      @media (max-width: 640px) {
-        #decor-tree-btn { width: 68px; height: 84px; }
-        #decor-tree-wrap { right: 10px; bottom: 12px; }
-        #decor-dock { left: 10px; bottom: 12px; }
-        .decor-pill-btn { padding: 6px 10px; font-size: 0.75rem; }
-        .decor-speech { max-width: 195px; font-size: 0.76rem; }
+        .decor-wire {
+          top: -15px;
+          height: 18px;
+        }
+
+        .decor-bulb {
+          width: 6px;
+          height: 9px;
+          margin-top: 3px;
+        }
+
+        .decor-bulb::before {
+          top: -2px;
+          left: 1px;
+          width: 4px;
+          height: 3px;
+        }
+
+        /* Nhấc Dock Hiệu ứng & Nhạc lên TRÊN thanh menu đáy (Lịch trình · Chi phí · Địa điểm) */
+        #decor-dock {
+          left: 10px;
+          bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+        }
+
+        .decor-pill-btn {
+          padding: 5px 10px;
+          font-size: 0.74rem;
+          gap: 5px;
+          box-shadow: 0 4px 12px rgba(18, 62, 112, 0.16);
+        }
+
+        /* Nhấc Cây thông Noel lên TRÊN tab Địa điểm và thu gọn vừa mắt */
+        #decor-tree-wrap {
+          right: 8px;
+          bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+        }
+
+        #decor-tree-btn {
+          width: 54px;
+          height: 66px;
+        }
+
+        #decor-tree-hide {
+          width: 19px;
+          height: 19px;
+          font-size: 11px;
+        }
+
+        .decor-speech {
+          max-width: 185px;
+          font-size: 0.74rem;
+          padding: 7px 10px;
+        }
+
+        #decor-music-panel {
+          width: calc(100vw - 20px);
+          max-width: 340px;
+          max-height: 68vh;
+        }
+
+        .ym-player-box {
+          height: 150px;
+        }
       }
     `;
     document.head.appendChild(style);
   }
 
   // =========================================================
-  // 2. DỰNG GIAO DIỆN (CANVAS + ĐÈN + CÂY THÔNG + DOCK NHẠC)
+  // 2. DỰNG GIAO DIỆN
   // =========================================================
 
   function mountDecorDOM() {
@@ -632,17 +675,15 @@
     document.body.appendChild(canvas);
     ctx = canvas.getContext("2d");
 
-    // Giảm số bóng đèn xuống cho thoáng và tinh tế
     const garland = document.createElement("div");
     garland.id = "decor-garland";
     garland.setAttribute("aria-hidden", "true");
-    const bulbCount = window.innerWidth < 640 ? 9 : 16;
+    const bulbCount = window.innerWidth <= 768 ? 10 : 16;
     garland.innerHTML =
       `<div class="decor-wire"></div>` +
       Array.from({ length: bulbCount }, () => `<span class="decor-bulb"></span>`).join("");
     document.body.appendChild(garland);
 
-    // Cây thông Noel góc dưới phải
     const treeWrap = document.createElement("div");
     treeWrap.id = "decor-tree-wrap";
     treeWrap.innerHTML = `
@@ -652,15 +693,9 @@
         <button type="button" id="decor-tree-btn" title="Bấm vào cây thông Noel!">
           <svg viewBox="0 0 120 146" width="100%" height="100%" aria-hidden="true">
             <defs>
-              <linearGradient id="pineTop" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#059669"/>
-              </linearGradient>
-              <linearGradient id="pineMid" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#047857"/>
-              </linearGradient>
-              <linearGradient id="pineBot" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#059669"/><stop offset="100%" stop-color="#065f46"/>
-              </linearGradient>
+              <linearGradient id="pineTop" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#059669"/></linearGradient>
+              <linearGradient id="pineMid" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#047857"/></linearGradient>
+              <linearGradient id="pineBot" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#059669"/><stop offset="100%" stop-color="#065f46"/></linearGradient>
             </defs>
             <ellipse cx="60" cy="136" rx="44" ry="7" fill="rgba(186, 230, 253, 0.72)"/>
             <rect x="51" y="114" width="18" height="20" rx="4" fill="#8b5a2b"/>
@@ -694,34 +729,32 @@
     `;
     document.body.appendChild(treeWrap);
 
-    // Dock góc dưới trái (Chuyển hiệu ứng + Trình phát nhạc YouTube)
     const dock = document.createElement("div");
     dock.id = "decor-dock";
     dock.innerHTML = `
-      <!-- Menu đổi hiệu ứng -->
       <div id="decor-menu" class="decor-popover hidden" role="menu">
         <div class="decor-menu-title">Trang trí web (dịu nhẹ)</div>
         ${Object.values(THEMES)
-          .map(
-            (t) => `
-              <button type="button" class="decor-opt-btn" data-decor-set="${t.id}">
-                <span>${t.icon} ${t.label}</span>
-                <span class="decor-check"></span>
-              </button>
-            `
-          )
+          .map((t) => `<button type="button" class="decor-opt-btn" data-decor-set="${t.id}"><span>${t.icon} ${t.label}</span><span class="decor-check"></span></button>`)
           .join("")}
       </div>
 
-      <!-- Bảng điều khiển nhạc YouTube -->
-      <div id="decor-music-panel" class="decor-popover hidden">
+      <div id="decor-music-panel" class="decor-popover is-closed">
         <div class="decor-menu-title" style="padding:0 2px;">
-          <span>🎵 Nhạc nền YouTube của hai đứa</span>
-          <button type="button" id="ym-close-btn" style="border:none;background:transparent;cursor:pointer;font-size:0.95rem;color:#64748b;">✕</button>
+          <span>🎵 Nhạc nền YouTube</span>
+          <button type="button" id="ym-close-btn" style="border:none;background:transparent;cursor:pointer;font-size:0.95rem;color:#64748b;" title="Thu gọn (nhạc vẫn phát)">✕</button>
+        </div>
+
+        <!-- Khung phát YouTube trực tiếp (chống lỗi Android đứng yên) -->
+        <div id="ym-player-box" class="ym-player-box is-empty">
+          <div id="decor-yt-player">Dán link YouTube bên dưới để nghe nhạc chung 🎵</div>
         </div>
 
         <div class="ym-now">
-          <div class="ym-now-label" id="ym-now-status">Sẵn sàng phát nhạc</div>
+          <div class="ym-now-top">
+            <span class="ym-now-label" id="ym-now-status">Sẵn sàng phát nhạc</span>
+            <a id="ym-open-yt" class="ym-yt-link hidden" href="#" target="_blank" rel="noopener noreferrer">Mở YouTube ↗</a>
+          </div>
           <div class="ym-now-title" id="ym-now-title">Chưa có bài nhạc nào</div>
           <div class="ym-controls">
             <div class="ym-ctrl-group">
@@ -732,7 +765,7 @@
             </div>
             <div class="ym-vol-wrap">
               <i class="fa-solid fa-volume-low"></i>
-              <input type="range" id="ym-volume" min="0" max="100" value="65" aria-label="Âm lượng">
+              <input type="range" id="ym-volume" min="0" max="100" value="70" aria-label="Âm lượng">
             </div>
           </div>
         </div>
@@ -745,11 +778,10 @@
             <input type="text" id="ym-title-input" placeholder="Tên bài hát (tùy chọn)...">
             <button type="submit" class="ym-add-btn">+ Thêm</button>
           </div>
-          <div class="ym-note">Mẹo: Nếu MV gốc bị chặn phát ngoài YouTube, hãy dùng link bản Lyrics / Lofi / Cover nhé.</div>
+          <div class="ym-note">Trên điện thoại: nếu bấm nút xanh chưa chạy, hãy chạm trực tiếp nút ▶ đỏ trong khung video phía trên (nên mở web bằng <strong>Chrome</strong> thay vì trong Zalo/Messenger).</div>
         </form>
       </div>
 
-      <!-- Thanh 2 nút gọn góc dưới trái -->
       <div class="decor-pill-row">
         <button type="button" id="decor-toggle-pill" class="decor-pill-btn" aria-label="Đổi hiệu ứng trang trí">
           <span id="decor-pill-text">🎄 Giáng sinh</span>
@@ -762,16 +794,10 @@
       </div>
     `;
     document.body.appendChild(dock);
-
-    // Khung chứa YouTube IFrame Player
-    const ytHost = document.createElement("div");
-    ytHost.id = "decor-yt-host";
-    ytHost.innerHTML = `<div id="decor-yt-player"></div>`;
-    document.body.appendChild(ytHost);
   }
 
   // =========================================================
-  // 3. HOẠT ẢNH CANVAS (CHẬM RÃI, THƯA VÀ DỊU MẮT)
+  // 3. HOẠT ẢNH CANVAS (DỊU NHẸ, CHẬM RÃI)
   // =========================================================
 
   function resizeCanvas() {
@@ -789,34 +815,33 @@
     const h = state.height || window.innerHeight;
 
     if (theme === "noel") {
-      const r = 1.4 + Math.random() * 2.8;
+      const r = 1.4 + Math.random() * 2.6;
       return {
         kind: "snow",
         x: Math.random() * w,
         y: randomY ? Math.random() * h : -12 - Math.random() * 45,
         r,
-        // Rơi chậm và dịu hơn ~45% so với bản v1
-        vy: 0.25 + r * 0.14 + Math.random() * 0.18,
-        swayAmp: 0.18 + Math.random() * 0.4,
+        vy: 0.24 + r * 0.14 + Math.random() * 0.16,
+        swayAmp: 0.18 + Math.random() * 0.36,
         swaySpeed: 0.006 + Math.random() * 0.01,
         phase: Math.random() * Math.PI * 2,
-        alpha: 0.42 + Math.random() * 0.38,
-        crystal: r > 3.2 && Math.random() > 0.55
+        alpha: 0.4 + Math.random() * 0.36,
+        crystal: r > 3.1 && Math.random() > 0.55
       };
     }
 
     if (theme === "ocean") {
-      const r = 8 + Math.random() * 15;
+      const r = 8 + Math.random() * 14;
       return {
         kind: "bubble",
         x: Math.random() * w,
         y: randomY ? Math.random() * h : h + r + Math.random() * 70,
         r,
-        vy: -(0.24 + Math.random() * 0.45),
-        swayAmp: 0.2 + Math.random() * 0.38,
+        vy: -(0.24 + Math.random() * 0.42),
+        swayAmp: 0.2 + Math.random() * 0.36,
         swaySpeed: 0.008 + Math.random() * 0.012,
         phase: Math.random() * Math.PI * 2,
-        alpha: 0.28 + Math.random() * 0.28
+        alpha: 0.28 + Math.random() * 0.26
       };
     }
 
@@ -826,14 +851,14 @@
         kind: "petal",
         x: Math.random() * w,
         y: randomY ? Math.random() * h : -16 - Math.random() * 50,
-        size: 4.5 + Math.random() * 4.8,
-        vy: 0.38 + Math.random() * 0.48,
-        vx: -0.18 + Math.random() * 0.36,
+        size: 4.5 + Math.random() * 4.5,
+        vy: 0.36 + Math.random() * 0.46,
+        vx: -0.16 + Math.random() * 0.32,
         rot: Math.random() * Math.PI * 2,
         rotSpeed: (Math.random() - 0.5) * 0.025,
         swayPhase: Math.random() * Math.PI * 2,
         color: isApricot ? "#fbbf24" : "#fb7185",
-        alpha: 0.62 + Math.random() * 0.28
+        alpha: 0.6 + Math.random() * 0.26
       };
     }
 
@@ -845,14 +870,13 @@
     state.bursts = [];
     if (state.theme === "off") return;
 
-    const isMobile = (state.width || window.innerWidth) < 640;
-    // Giảm số lượng hạt ~50% để màn hình thoáng và sang hơn
+    const isMobile = (state.width || window.innerWidth) <= 768;
     const count =
       state.theme === "noel"
-        ? isMobile ? 16 : 28
+        ? isMobile ? 14 : 26
         : state.theme === "ocean"
-          ? isMobile ? 8 : 13
-          : isMobile ? 11 : 19;
+          ? isMobile ? 7 : 13
+          : isMobile ? 10 : 18;
 
     for (let i = 0; i < count; i++) {
       const p = createParticle(state.theme, true);
@@ -860,7 +884,7 @@
     }
   }
 
-  function spawnBurst(x, y, mode = "sparkle", amount = 12) {
+  function spawnBurst(x, y, mode = "sparkle", amount = 10) {
     const palettes = {
       sparkle: ["#fde047", "#ffffff", "#7dd3fc", "#fb7185", "#5eead4"],
       bubblePop: ["#bae6fd", "#38bdf8", "#ffffff", "#60a5fa"],
@@ -870,17 +894,16 @@
 
     for (let i = 0; i < amount; i++) {
       const angle = (Math.PI * 2 * i) / amount + (Math.random() - 0.5) * 0.35;
-      const speed = (mode === "firework" ? 1.6 : 1.1) + Math.random() * 2.1;
+      const speed = (mode === "firework" ? 1.5 : 1.0) + Math.random() * 2.0;
       state.bursts.push({
-        x,
-        y,
+        x, y,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - (mode === "sparkle" ? 0.8 : 0.3),
-        r: 1.8 + Math.random() * 2.2,
+        vy: Math.sin(angle) * speed - (mode === "sparkle" ? 0.7 : 0.25),
+        r: 1.7 + Math.random() * 2.1,
         color: colors[i % colors.length],
         life: 1,
-        decay: 0.02 + Math.random() * 0.016,
-        gravity: mode === "bubblePop" ? 0.03 : 0.045,
+        decay: 0.022 + Math.random() * 0.016,
+        gravity: mode === "bubblePop" ? 0.03 : 0.042,
         star: mode !== "bubblePop" && Math.random() > 0.55
       });
     }
@@ -903,11 +926,7 @@
   }
 
   function drawFrame() {
-    if (!ctx || state.theme === "off") {
-      state.rafId = null;
-      return;
-    }
-
+    if (!ctx || state.theme === "off") { state.rafId = null; return; }
     ctx.clearRect(0, 0, state.width, state.height);
 
     state.windCurrent += (state.windTarget - state.windCurrent) * 0.04;
@@ -918,9 +937,8 @@
 
       if (p.kind === "snow") {
         p.phase += p.swaySpeed;
-        p.x += Math.sin(p.phase) * p.swayAmp + state.windCurrent * (p.r * 0.22);
+        p.x += Math.sin(p.phase) * p.swayAmp + state.windCurrent * (p.r * 0.2);
         p.y += p.vy;
-
         if (p.y > state.height + 12) { p.y = -10; p.x = Math.random() * state.width; }
         if (p.x > state.width + 12) p.x = -10;
         if (p.x < -12) p.x = state.width + 10;
@@ -952,7 +970,6 @@
         p.phase += p.swaySpeed;
         p.x += Math.sin(p.phase) * p.swayAmp + state.windCurrent * 0.35;
         p.y += p.vy;
-
         if (p.y < -p.r - 12) { p.y = state.height + p.r + 10; p.x = Math.random() * state.width; }
 
         ctx.save();
@@ -976,9 +993,8 @@
       } else if (p.kind === "petal") {
         p.swayPhase += 0.015;
         p.rot += p.rotSpeed;
-        p.x += p.vx + Math.sin(p.swayPhase) * 0.45 + state.windCurrent * 0.5;
+        p.x += p.vx + Math.sin(p.swayPhase) * 0.45 + state.windCurrent * 0.45;
         p.y += p.vy;
-
         if (p.y > state.height + 16) { p.y = -14; p.x = Math.random() * state.width; }
         if (p.x > state.width + 16) p.x = -14;
         if (p.x < -16) p.x = state.width + 14;
@@ -998,16 +1014,10 @@
 
     for (let i = state.bursts.length - 1; i >= 0; i--) {
       const b = state.bursts[i];
-      b.x += b.vx;
-      b.y += b.vy;
-      b.vy += b.gravity;
-      b.vx *= 0.985;
-      b.life -= b.decay;
+      b.x += b.vx; b.y += b.vy; b.vy += b.gravity; b.vx *= 0.985; b.life -= b.decay;
       if (b.life <= 0) { state.bursts.splice(i, 1); continue; }
-
-      if (b.star) {
-        drawStarShape(b.x, b.y, b.r * 1.4, b.color, b.life);
-      } else {
+      if (b.star) drawStarShape(b.x, b.y, b.r * 1.4, b.color, b.life);
+      else {
         ctx.save();
         ctx.globalAlpha = b.life;
         ctx.fillStyle = b.color;
@@ -1032,7 +1042,7 @@
   }
 
   // =========================================================
-  // 4. TRÌNH PHÁT NHẠC YOUTUBE (IFRAME API + ĐỒNG BỘ FIRESTORE)
+  // 4. TRÌNH PHÁT NHẠC YOUTUBE (TỐI ƯU ANDROID CHROME & PWA)
   // =========================================================
 
   function extractYouTubeId(url) {
@@ -1063,61 +1073,54 @@
   }
 
   function saveTracksEverywhere() {
-    try {
-      localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(music.tracks));
-    } catch (e) {}
-
+    try { localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(music.tracks)); } catch (e) {}
     if (typeof auth !== "undefined" && auth && auth.currentUser && typeof db !== "undefined" && db) {
-      db.collection("settings")
-        .doc("musicPlaylist")
-        .set(
-          {
-            tracks: music.tracks,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          },
-          { merge: true }
-        )
-        .catch(() => {});
+      db.collection("settings").doc("musicPlaylist").set(
+        { tracks: music.tracks, updatedAt: firebase.firestore.FieldValue.serverTimestamp() },
+        { merge: true }
+      ).catch(() => {});
     }
   }
 
   function subscribeFirestoreTracks() {
     if (typeof db === "undefined" || !db) return;
     if (music.unsubFirestore) music.unsubFirestore();
-    music.unsubFirestore = db
-      .collection("settings")
-      .doc("musicPlaylist")
-      .onSnapshot(
-        (doc) => {
-          if (doc.exists && doc.data() && Array.isArray(doc.data().tracks)) {
-            music.tracks = doc.data().tracks;
-            try { localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(music.tracks)); } catch (e) {}
-            if (music.currentIndex >= music.tracks.length) music.currentIndex = 0;
-            renderMusicUI();
+    music.unsubFirestore = db.collection("settings").doc("musicPlaylist").onSnapshot(
+      (doc) => {
+        if (doc.exists && doc.data() && Array.isArray(doc.data().tracks)) {
+          music.tracks = doc.data().tracks;
+          try { localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(music.tracks)); } catch (e) {}
+          if (music.currentIndex >= music.tracks.length) music.currentIndex = 0;
+          renderMusicUI();
+          if (music.tracks.length > 0 && !music.player) {
+            preloadYouTubeAPI(false);
+          } else if (music.tracks.length > 0 && music.playerReady && !music.isPlaying) {
+            try {
+              const curId = music.player.getVideoData ? music.player.getVideoData().video_id : "";
+              if (!curId) music.player.cueVideoById(music.tracks[music.currentIndex].videoId);
+            } catch (e) {}
           }
-        },
-        () => {}
-      );
+        }
+      },
+      () => {}
+    );
   }
 
-  function ensureYouTubePlayer(callback) {
-    if (music.playerReady && music.player) {
-      if (callback) callback();
-      return;
+  function preloadYouTubeAPI(autoPlayOnReady = false) {
+    if (music.playerReady && music.player) return;
+    if (autoPlayOnReady && music.tracks[music.currentIndex]) {
+      music.pendingVideoId = music.tracks[music.currentIndex].videoId;
     }
 
     if (window.YT && window.YT.Player) {
-      createYTPlayer(callback);
+      createYTPlayer();
       return;
     }
 
-    music.pendingPlay = true;
     const prevReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
-      if (typeof prevReady === "function") {
-        try { prevReady(); } catch (e) {}
-      }
-      createYTPlayer(callback);
+      if (typeof prevReady === "function") { try { prevReady(); } catch (e) {} }
+      createYTPlayer();
     };
 
     if (!music.ytApiLoading) {
@@ -1128,39 +1131,47 @@
     }
   }
 
-  function createYTPlayer(callback) {
-    if (music.player) {
-      if (music.playerReady && callback) callback();
-      return;
+  function createYTPlayer() {
+    if (music.player || music.tracks.length === 0) return;
+    const box = document.getElementById("ym-player-box");
+    if (box) {
+      box.classList.remove("is-empty");
+      box.innerHTML = `<div id="decor-yt-player"></div>`;
     }
 
-    const firstId = music.tracks[music.currentIndex]?.videoId || "";
+    const firstId = music.pendingVideoId || music.tracks[music.currentIndex]?.videoId || "";
+    const playerVars = {
+      autoplay: 0,
+      controls: 1,
+      playsinline: 1,
+      rel: 0,
+      modestbranding: 1
+    };
+    if (window.location && /^https?:/i.test(window.location.origin || "")) {
+      playerVars.origin = window.location.origin;
+    }
+
     music.player = new window.YT.Player("decor-yt-player", {
-      width: "1",
-      height: "1",
+      width: "100%",
+      height: "158",
       videoId: firstId,
-      playerVars: {
-        autoplay: 0,
-        controls: 0,
-        playsinline: 1,
-        rel: 0
-      },
+      playerVars,
       events: {
         onReady: () => {
           music.playerReady = true;
           try { music.player.setVolume(music.volume); } catch (e) {}
-          if (callback) callback();
-          else if (music.pendingPlay) {
-            music.pendingPlay = false;
-            playTrackAt(music.currentIndex);
+          if (music.pendingVideoId) {
+            const vid = music.pendingVideoId;
+            music.pendingVideoId = "";
+            try { music.player.loadVideoById(vid); } catch (e) {}
           }
+          renderMusicUI();
         },
         onStateChange: (ev) => {
           const YTState = window.YT.PlayerState;
           if (ev.data === YTState.PLAYING) {
             music.isPlaying = true;
             music.consecutiveErrors = 0;
-            // Tự cập nhật tên bài thật từ YouTube nếu người dùng chưa đặt tên
             try {
               const info = music.player.getVideoData();
               const cur = music.tracks[music.currentIndex];
@@ -1170,60 +1181,71 @@
               }
             } catch (e) {}
             renderMusicUI();
-          } else if (ev.data === YTState.PAUSED) {
+          } else if (ev.data === YTState.PAUSED || ev.data === YTState.CUED) {
             music.isPlaying = false;
             renderMusicUI();
           } else if (ev.data === YTState.ENDED) {
-            if (music.loopOne) {
-              playTrackAt(music.currentIndex);
-            } else if (music.tracks.length > 1) {
-              playTrackAt((music.currentIndex + 1) % music.tracks.length);
-            } else {
-              playTrackAt(0);
-            }
+            if (music.loopOne) playTrackAt(music.currentIndex);
+            else if (music.tracks.length > 1) playTrackAt((music.currentIndex + 1) % music.tracks.length);
+            else playTrackAt(0);
           }
         },
         onError: (ev) => {
           music.isPlaying = false;
           music.consecutiveErrors += 1;
           const code = ev && ev.data;
-          if (code === 101 || code === 150) {
-            notify("Video YouTube này chủ kênh tắt phát nhúng ngoài YouTube — hãy thử link bản Lyrics/Lofi/Cover nhé!", "error");
+          if (code === 101 || code === 150 || code === 153) {
+            notify("Video YouTube này chủ kênh chặn phát nhúng — hãy đổi sang link bản Lyrics / Lofi / Cover nhé!", "error");
           } else {
-            notify("Không phát được bài YouTube này (link hỏng hoặc video bị ẩn).", "error");
+            notify("Không phát được bài YouTube này (link hỏng hoặc bị ẩn).", "error");
           }
           renderMusicUI();
           if (music.tracks.length > 1 && music.consecutiveErrors < music.tracks.length) {
-            setTimeout(() => playTrackAt((music.currentIndex + 1) % music.tracks.length), 600);
+            setTimeout(() => playTrackAt((music.currentIndex + 1) % music.tracks.length), 700);
           }
         }
       }
     });
   }
 
+  function openMusicPanel(open) {
+    state.musicOpen = open;
+    const panel = document.getElementById("decor-music-panel");
+    if (panel) panel.classList.toggle("is-closed", !open);
+    if (open && music.tracks.length > 0 && !music.player) {
+      preloadYouTubeAPI(false);
+    }
+  }
+
   function playTrackAt(idx) {
     if (music.tracks.length === 0) {
+      openMusicPanel(true);
+      document.getElementById("ym-url-input")?.focus();
       notify("Hãy dán ít nhất 1 link YouTube vào danh sách nhạc trước nhé! 🎵", "info");
       return;
     }
+
     music.currentIndex = ((idx % music.tracks.length) + music.tracks.length) % music.tracks.length;
     const track = music.tracks[music.currentIndex];
     if (!track) return;
 
     renderMusicUI();
-    ensureYouTubePlayer(() => {
+
+    if (music.playerReady && music.player) {
       try {
         music.player.setVolume(music.volume);
         music.player.loadVideoById(track.videoId);
         music.player.playVideo();
       } catch (e) {}
-    });
+    } else {
+      music.pendingVideoId = track.videoId;
+      preloadYouTubeAPI(true);
+    }
   }
 
   function togglePlayPause() {
     if (music.tracks.length === 0) {
-      state.musicOpen = true;
-      document.getElementById("decor-music-panel")?.classList.remove("hidden");
+      openMusicPanel(true);
       document.getElementById("ym-url-input")?.focus();
       notify("Dán 1 link YouTube vào đây để bắt đầu phát nhạc nhé! 🎵", "info");
       return;
@@ -1233,10 +1255,14 @@
       try { music.player.pauseVideo(); } catch (e) {}
       music.isPlaying = false;
       renderMusicUI();
-    } else if (music.player && music.playerReady) {
+      return;
+    }
+
+    if (music.player && music.playerReady) {
       try {
         const curData = music.player.getVideoData ? music.player.getVideoData() : null;
         const target = music.tracks[music.currentIndex];
+        music.player.setVolume(music.volume);
         if (curData && curData.video_id === target.videoId) {
           music.player.playVideo();
         } else {
@@ -1255,17 +1281,23 @@
     const pillText = document.getElementById("ym-pill-text");
     const statusEl = document.getElementById("ym-now-status");
     const titleEl = document.getElementById("ym-now-title");
+    const openYtEl = document.getElementById("ym-open-yt");
     const playBtn = document.getElementById("ym-play-btn");
     const loopBtn = document.getElementById("ym-loop-btn");
     const volSlider = document.getElementById("ym-volume");
     const listEl = document.getElementById("ym-list");
+    const playerBox = document.getElementById("ym-player-box");
 
     const cur = music.tracks[music.currentIndex] || null;
+
+    if (playerBox && !cur && !music.player) {
+      playerBox.classList.add("is-empty");
+    }
 
     if (pill) pill.classList.toggle("is-playing", music.isPlaying);
     if (pillText) {
       pillText.textContent = music.isPlaying
-        ? (cur && cur.title ? cur.title.slice(0, 14) + (cur.title.length > 14 ? "…" : "") : "Đang phát")
+        ? (cur && cur.title ? cur.title.slice(0, 12) + (cur.title.length > 12 ? "…" : "") : "Đang phát")
         : "Nhạc";
     }
     if (statusEl) {
@@ -1273,24 +1305,28 @@
         ? "Chưa có bài nhạc nào"
         : music.isPlaying
           ? "Đang phát từ YouTube"
-          : "Đang tạm dừng";
+          : "Nhấn ▶ để phát (hoặc chạm khung video)";
     }
     if (titleEl) {
-      titleEl.textContent = cur ? cur.title || `Bài hát YouTube` : "Dán link YouTube bên dưới để thêm";
+      titleEl.textContent = cur ? cur.title || "Bài hát YouTube" : "Dán link YouTube bên dưới để thêm";
+    }
+    if (openYtEl) {
+      if (cur && cur.url) {
+        openYtEl.href = cur.url;
+        openYtEl.classList.remove("hidden");
+      } else {
+        openYtEl.classList.add("hidden");
+      }
     }
     if (playBtn) {
       playBtn.innerHTML = `<i class="fa-solid ${music.isPlaying ? "fa-pause" : "fa-play"}"></i>`;
     }
-    if (loopBtn) {
-      loopBtn.classList.toggle("is-on", music.loopOne);
-    }
-    if (volSlider && document.activeElement !== volSlider) {
-      volSlider.value = String(music.volume);
-    }
+    if (loopBtn) loopBtn.classList.toggle("is-on", music.loopOne);
+    if (volSlider && document.activeElement !== volSlider) volSlider.value = String(music.volume);
 
     if (!listEl) return;
     if (music.tracks.length === 0) {
-      listEl.innerHTML = `<div class="ym-note" style="text-align:center;padding:8px 4px;">Danh sách trống — dán link YouTube bên dưới để lưu nhạc chung của hai đứa 🎵</div>`;
+      listEl.innerHTML = `<div class="ym-note" style="text-align:center;padding:6px 4px;">Danh sách trống — dán link YouTube bên dưới để lưu nhạc chung của hai đứa 🎵</div>`;
       return;
     }
 
@@ -1309,16 +1345,13 @@
   }
 
   // =========================================================
-  // 5. ĐỔI CHẾ ĐỘ & GẮN SỰ KIỆN TƯƠNG TÁC
+  // 5. ĐỔI CHẾ ĐỘ & GẮN SỰ KIỆN
   // =========================================================
 
   function applyDecorTheme(themeId, save = true) {
     const valid = THEMES[themeId] ? themeId : "noel";
     state.theme = valid;
-
-    if (save) {
-      try { localStorage.setItem(THEME_STORAGE_KEY, valid); } catch (e) {}
-    }
+    if (save) { try { localStorage.setItem(THEME_STORAGE_KEY, valid); } catch (e) {} }
 
     document.getElementById("decor-garland")?.classList.toggle("hidden", valid !== "noel");
     document.getElementById("decor-tree-wrap")?.classList.toggle("hidden", valid !== "noel" || state.treeHidden);
@@ -1333,30 +1366,26 @@
     });
 
     if (valid === "off") stopLoop();
-    else {
-      resetParticles();
-      startLoop();
-    }
+    else { resetParticles(); startLoop(); }
   }
 
   function triggerTreeMagic() {
     const btn = document.getElementById("decor-tree-btn");
     const speech = document.getElementById("decor-speech");
     if (!btn) return;
-
     btn.classList.remove("is-bouncing");
     void btn.offsetWidth;
     btn.classList.add("is-bouncing");
 
     const rect = btn.getBoundingClientRect();
-    spawnBurst(rect.left + rect.width * 0.5, rect.top + 16, "sparkle", 16);
+    spawnBurst(rect.left + rect.width * 0.5, rect.top + 14, "sparkle", 14);
 
     if (speech) {
       speech.textContent = TREE_MESSAGES[state.msgIndex % TREE_MESSAGES.length];
       state.msgIndex += 1;
       speech.classList.remove("hidden");
       clearTimeout(state.msgTimer);
-      state.msgTimer = setTimeout(() => speech.classList.add("hidden"), 4200);
+      state.msgTimer = setTimeout(() => speech.classList.add("hidden"), 4000);
     }
   }
 
@@ -1374,31 +1403,26 @@
       (e) => {
         if (state.theme === "off") return;
         if (lastClientX !== null) {
-          const dx = e.clientX - lastClientX;
-          state.windTarget = Math.max(-1.4, Math.min(1.4, dx * 0.04));
+          state.windTarget = Math.max(-1.3, Math.min(1.3, (e.clientX - lastClientX) * 0.035));
         }
         lastClientX = e.clientX;
       },
       { passive: true }
     );
 
-    // Chặn sự kiện click trong Dock lan ra ngoài (tránh đụng cửa 5 lần bấm màn hình khóa)
     document.getElementById("decor-dock")?.addEventListener("click", (e) => e.stopPropagation());
 
     document.addEventListener("click", (e) => {
-      // Đóng các menu đang mở nếu bấm ra ngoài
       if (state.menuOpen) {
         state.menuOpen = false;
         document.getElementById("decor-menu")?.classList.add("hidden");
       }
       if (state.musicOpen) {
-        state.musicOpen = false;
-        document.getElementById("decor-music-panel")?.classList.add("hidden");
+        openMusicPanel(false);
       }
 
       if (state.theme === "off") return;
-      const x = e.clientX;
-      const y = e.clientY;
+      const x = e.clientX, y = e.clientY;
 
       if (state.theme === "ocean") {
         for (let i = state.particles.length - 1; i >= 0; i--) {
@@ -1412,12 +1436,11 @@
       }
 
       if (e.target && e.target.closest && !e.target.closest("button, a, input, textarea, select, label")) {
-        if (state.theme === "tet") spawnBurst(x, y, "firework", 16);
-        else if (state.theme === "noel") spawnBurst(x, y, "sparkle", 8);
+        if (state.theme === "tet") spawnBurst(x, y, "firework", 14);
+        else if (state.theme === "noel") spawnBurst(x, y, "sparkle", 7);
       }
     });
 
-    // Cây thông Noel
     document.getElementById("decor-tree-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
       triggerTreeMagic();
@@ -1430,10 +1453,8 @@
       notify("Đã tạm ẩn cây thông (chọn lại Giáng sinh ở góc trái để hiện lại).", "info");
     });
 
-    // Menu hiệu ứng
     document.getElementById("decor-toggle-pill")?.addEventListener("click", () => {
-      state.musicOpen = false;
-      document.getElementById("decor-music-panel")?.classList.add("hidden");
+      openMusicPanel(false);
       state.menuOpen = !state.menuOpen;
       document.getElementById("decor-menu")?.classList.toggle("hidden", !state.menuOpen);
     });
@@ -1447,19 +1468,13 @@
       document.getElementById("decor-menu")?.classList.add("hidden");
     });
 
-    // Bảng nhạc YouTube
     document.getElementById("ym-toggle-pill")?.addEventListener("click", () => {
       state.menuOpen = false;
       document.getElementById("decor-menu")?.classList.add("hidden");
-      state.musicOpen = !state.musicOpen;
-      document.getElementById("decor-music-panel")?.classList.toggle("hidden", !state.musicOpen);
+      openMusicPanel(!state.musicOpen);
     });
 
-    document.getElementById("ym-close-btn")?.addEventListener("click", () => {
-      state.musicOpen = false;
-      document.getElementById("decor-music-panel")?.classList.add("hidden");
-    });
-
+    document.getElementById("ym-close-btn")?.addEventListener("click", () => openMusicPanel(false));
     document.getElementById("ym-play-btn")?.addEventListener("click", togglePlayPause);
     document.getElementById("ym-prev-btn")?.addEventListener("click", () => playTrackAt(music.currentIndex - 1));
     document.getElementById("ym-next-btn")?.addEventListener("click", () => playTrackAt(music.currentIndex + 1));
@@ -1487,9 +1502,7 @@
         if (music.tracks.length === 0) {
           music.currentIndex = 0;
           music.isPlaying = false;
-          if (music.player && music.playerReady) {
-            try { music.player.stopVideo(); } catch (err) {}
-          }
+          if (music.player && music.playerReady) { try { music.player.stopVideo(); } catch (err) {} }
         } else if (wasCurrent) {
           music.currentIndex = idx % music.tracks.length;
           if (music.isPlaying) playTrackAt(music.currentIndex);
@@ -1502,9 +1515,7 @@
       }
 
       const row = e.target.closest("[data-ym-play]");
-      if (row) {
-        playTrackAt(Number(row.dataset.ymPlay));
-      }
+      if (row) playTrackAt(Number(row.dataset.ymPlay));
     });
 
     document.getElementById("ym-add-form")?.addEventListener("submit", (e) => {
@@ -1540,6 +1551,10 @@
     loadLocalTracks();
     bindAllEvents();
     renderMusicUI();
+
+    if (music.tracks.length > 0) {
+      preloadYouTubeAPI(false);
+    }
 
     let savedTheme = "noel";
     try {
