@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chuyện của Chân Xìn và Hỉu Dìa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Thanh báo mất mạng -->
+  <div id="offline-banner" class="offline-banner hidden">
+    <i class="fa-solid fa-wifi"></i> Đang mất kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G trước khi lưu thay đổi.
+  </div>
+
+  <!-- Khu vực thông báo nổi (Toast) -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Màn hình chờ kiểm tra đăng nhập -->
+  <div id="loading-screen" class="center-screen">
+    <div class="loader-box">
+      <div class="wave-spinner"></div>
+      <p>Đang mở cuốn sổ hành trình...</p>
+    </div>
+  </div>
+
+  <!-- Màn hình khóa bằng mật khẩu -->
+  <div id="auth-screen" class="center-screen hidden">
+    <div class="auth-card">
+      <div class="auth-badge">
+        <i class="fa-solid fa-water"></i>
+      </div>
+      <h1 class="auth-title">Chuyện của Chân Xìn và Hỉu Dìa</h1>
+      <p class="auth-subtitle">Góc nhỏ lên kế hoạch đi chơi của hai đứa 🌊</p>
+
+      <div id="config-warning" class="alert-box alert-warn hidden">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <span>Bạn chưa dán cấu hình Firebase vào file <strong>config.js</strong>.</span>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label for="login-password" class="sr-only">Mật khẩu bí mật</label>
+        <div class="password-wrap">
+          <i class="fa-solid fa-key input-icon"></i>
+          <input
+            type="password"
+            id="login-password"
+            placeholder="Nhập mật khẩu bí mật..."
+            autocomplete="current-password"
+            required
+          >
+          <button type="button" id="toggle-password" class="icon-btn" title="Hiện/ẩn mật khẩu">
+            <i class="fa-regular fa-eye"></i>
+          </button>
+        </div>
+
+        <div id="login-error" class="alert-box alert-error hidden"></div>
+
+        <button type="submit" id="login-btn" class="btn btn-primary btn-full">
+          <i class="fa-solid fa-lock-open"></i> Mở khóa
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Giao diện chính sau khi mở khóa -->
+  <div id="app-screen" class="app-screen hidden">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-icon"><i class="fa-solid fa-compass"></i></div>
+          <div>
+            <h1 class="brand-title">Chuyện của Chân Xìn và Hỉu Dìa</h1>
+            <p class="brand-sub">Cùng nhau đi khắp nơi 🌊💙</p>
+          </div>
+        </div>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" title="Khóa trang web">
+          <i class="fa-solid fa-right-from-bracket"></i>
+          <span>Khóa lại</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Thanh điều hướng 4 tab -->
+    <nav class="tab-nav" aria-label="Menu chính">
+      <div class="tab-nav-inner">
+        <button class="tab-btn active" data-tab="itinerary">
+          <i class="fa-solid fa-calendar-days"></i>
+          <span>Lịch trình</span>
+        </button>
+        <button class="tab-btn" data-tab="budget">
+          <i class="fa-solid fa-wallet"></i>
+          <span>Chi phí</span>
+        </button>
+        <button class="tab-btn" data-tab="places">
+          <i class="fa-solid fa-map-location-dot"></i>
+          <span>Địa điểm</span>
+        </button>
+        <button class="tab-btn" data-tab="emails">
+          <i class="fa-solid fa-envelope-open-text"></i>
+          <span>Gửi thư</span>
+        </button>
+      </div>
+    </nav>
+
+    <main class="app-main">
+      <!-- TAB 1: LỊCH TRÌNH -->
+      <section id="tab-itinerary" class="tab-panel active">
+        <div class="section-toolbar">
+          <div class="view-switcher">
+            <button class="view-btn active" data-view="timeline">
+              <i class="fa-solid fa-list-ul"></i> Chuyến đi &amp; Timeline
+            </button>
+            <button class="view-btn" data-view="calendar">
+              <i class="fa-regular fa-calendar"></i> Xem dạng Lịch
+            </button>
+          </div>
+          <button id="add-trip-btn" class="btn btn-primary">
+            <i class="fa-solid fa-plus"></i> Thêm chuyến đi
+          </button>
+        </div>
+
+        <!-- Chế độ 1: Danh sách chuyến đi + Timeline theo ngày -->
+        <div id="itinerary-timeline-view" class="itinerary-grid">
+          <aside class="trips-sidebar">
+            <div class="panel-heading">
+              <h2><i class="fa-solid fa-suitcase-rolling"></i> Các chuyến đi</h2>
+              <span id="trips-count" class="count-pill">0</span>
+            </div>
+            <div id="trips-list" class="trips-list">
+              <div class="empty-state small">Đang tải danh sách chuyến đi...</div>
+            </div>
+          </aside>
+
+          <div id="trip-detail-area" class="trip-detail-area">
+            <div class="empty-state card">
+              <i class="fa-solid fa-umbrella-beach empty-icon"></i>
+              <h3>Chưa chọn chuyến đi nào</h3>
+              <p>Chọn một chuyến đi bên trái hoặc bấm "Thêm chuyến đi" để bắt đầu lên lịch trình nhé.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chế độ 2: Xem dạng Lịch tháng -->
+        <div id="itinerary-calendar-view" class="calendar-card card hidden">
+          <div class="calendar-header">
+            <div class="calendar-nav">
+              <button id="cal-prev" class="btn btn-soft btn-icon" title="Tháng trước">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <h2 id="cal-title" class="cal-title">Tháng 1 / 2026</h2>
+              <button id="cal-next" class="btn btn-soft btn-icon" title="Tháng sau">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+            <button id="cal-today" class="btn btn-soft btn-sm">Hôm nay</button>
+          </div>
+          <p class="calendar-hint">
+            <i class="fa-regular fa-lightbulb"></i> Bấm vào tên chuyến đi trên lịch để mở timeline ngày đó, hoặc bấm vào ngày trống để tạo chuyến đi mới.
+          </p>
+          <div class="calendar-weekdays">
+            <div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div>
+          </div>
+          <div id="calendar-grid" class="calendar-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CHI PHÍ (Giai đoạn 3) -->
+      <section id="tab-budget" class="tab-panel">
+        <div class="placeholder-card card">
+          <i class="fa-solid fa-piggy-bank placeholder-icon"></i>
+          <h2>Quản lý Ngân sách &amp; Chi tiêu</h2>
+          <p>Tính năng này sẽ được hoàn thiện ở <strong>Giai đoạn 3</strong> (dự kiến vs thực tế, chia đôi chi phí, biểu đồ VNĐ).</p>
+        </div>
+      </section>
+
+      <!-- TAB 3: ĐỊA ĐIỂM (Giai đoạn 3) -->
+      <section id="tab-places" class="tab-panel">
+        <div class="placeholder-card card">
+          <i class="fa-solid fa-map-pin placeholder-icon"></i>
+          <h2>Thuê xe, Homestay, Quán ăn &amp; Địa điểm</h2>
+          <p>Tính năng này sẽ được hoàn thiện ở <strong>Giai đoạn 3</strong> (lưu thẻ địa điểm gắn chuyến đi hoặc danh sách muốn đi).</p>
+        </div>
+      </section>
+
+      <!-- TAB 4: GỬI THƯ (Giai đoạn 4) -->
+      <section id="tab-emails" class="tab-panel">
+        <div class="placeholder-card card">
+          <i class="fa-solid fa-paper-plane placeholder-icon"></i>
+          <h2>Thư mời đi chơi &amp; Thư xin lỗi</h2>
+          <p>Tính năng này sẽ được hoàn thiện ở <strong>Giai đoạn 4</strong> (6 mẫu thư HTML dễ thương, xem trước và gửi qua Google Apps Script).</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: THÊM / SỬA CHUYẾN ĐI -->
+  <div id="trip-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="trip-modal"></div>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="trip-modal-title">Thêm chuyến đi mới</h3>
+        <button type="button" class="icon-btn" data-close-modal="trip-modal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="trip-form" class="modal-form">
+        <input type="hidden" id="trip-id">
+
+        <div class="form-group">
+          <label for="trip-name">Tên chuyến đi <span class="req">*</span></label>
+          <input type="text" id="trip-name" placeholder="Ví dụ: Đi biển Phú Quý đón gió" required>
+        </div>
+
+        <div class="form-group">
+          <label for="trip-destination">Điểm đến <span class="req">*</span></label>
+          <input type="text" id="trip-destination" placeholder="Ví dụ: Đảo Phú Quý, Bình Thuận" required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="trip-start">Ngày đi <span class="req">*</span></label>
+            <input type="date" id="trip-start" required>
+          </div>
+          <div class="form-group">
+            <label for="trip-end">Ngày về <span class="req">*</span></label>
+            <input type="date" id="trip-end" required>
+          </div>
+        </div>
+
+        <div class="form-group">

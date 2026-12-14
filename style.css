@@ -1,0 +1,1082 @@
+:root {
+  --ocean-50: #eff8ff;
+  --ocean-100: #dbeeff;
+  --ocean-200: #bee0ff;
+  --ocean-300: #8ecaff;
+  --ocean-400: #55abff;
+  --ocean-500: #2b8cee;
+  --ocean-600: #176fd0;
+  --ocean-700: #1458a8;
+  --ocean-900: #153154;
+
+  --bg-page: #f2f8ff;
+  --surface: #ffffff;
+  --text-main: #183252;
+  --text-muted: #5a7493;
+  --border-soft: #d7e8fb;
+
+  --warm-bg: #fff6e5;
+  --warm-text: #b76e00;
+  --mint-bg: #e6f9f3;
+  --mint-text: #0f7a5a;
+  --danger-bg: #ffecee;
+  --danger-text: #d63649;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --shadow-soft: 0 8px 24px rgba(27, 108, 198, 0.08);
+  --shadow-hover: 0 12px 28px rgba(27, 108, 198, 0.14);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: linear-gradient(180deg, #e8f4ff 0%, #f5faff 45%, #eef7ff 100%);
+  color: var(--text-main);
+  min-height: 100vh;
+  line-height: 1.5;
+}
+
+h1, h2, h3, .brand-title, .auth-title {
+  font-family: 'Quicksand', sans-serif;
+  font-weight: 700;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+/* === Offline banner & Toasts === */
+.offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  background: #fff3cd;
+  color: #856404;
+  text-align: center;
+  padding: 10px 16px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  border-bottom: 1px solid #ffe299;
+}
+
+.toast-container {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 340px;
+}
+
+.toast {
+  background: var(--surface);
+  color: var(--text-main);
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-hover);
+  border-left: 4px solid var(--ocean-500);
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: slideIn 0.25s ease;
+}
+
+.toast.success { border-left-color: #16a37a; }
+.toast.error { border-left-color: var(--danger-text); }
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* === Màn hình chờ & Màn hình khóa === */
+.center-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at top right, #cfe8ff 0%, #eff7ff 50%, #e1f1ff 100%);
+}
+
+.loader-box {
+  text-align: center;
+  color: var(--ocean-700);
+  font-weight: 700;
+}
+
+.wave-spinner {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  border: 4px solid var(--ocean-200);
+  border-top-color: var(--ocean-500);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 36px 28px;
+  box-shadow: var(--shadow-hover);
+  border: 1px solid var(--border-soft);
+  text-align: center;
+}
+
+.auth-badge {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--ocean-400), var(--ocean-600));
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.8rem;
+  box-shadow: 0 8px 18px rgba(43, 140, 238, 0.28);
+}
+
+.auth-title {
+  font-size: 1.55rem;
+  color: var(--ocean-900);
+  margin-bottom: 6px;
+}
+
+.auth-subtitle {
+  color: var(--text-muted);
+  font-size: 0.96rem;
+  margin-bottom: 24px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrap .input-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--ocean-400);
+}
+
+.password-wrap input {
+  width: 100%;
+  padding: 13px 44px 13px 42px;
+  border: 2px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 1rem;
+  color: var(--text-main);
+  transition: border-color 0.2s;
+}
+
+.password-wrap input:focus {
+  outline: none;
+  border-color: var(--ocean-400);
+}
+
+.password-wrap .icon-btn {
+  position: absolute;
+  right: 8px;
+}
+
+.alert-box {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.alert-error {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.alert-warn {
+  background: var(--warm-bg);
+  color: var(--warm-text);
+  margin-bottom: 14px;
+}
+
+/* === Nút bấm chung === */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: none;
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--ocean-500), var(--ocean-600));
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(43, 140, 238, 0.28);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--ocean-400), var(--ocean-500));
+  box-shadow: 0 6px 18px rgba(43, 140, 238, 0.36);
+}
+
+.btn-soft {
+  background: var(--ocean-50);
+  color: var(--ocean-700);
+  border: 1px solid var(--border-soft);
+}
+
+.btn-soft:hover:not(:disabled) { background: var(--ocean-100); }
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.btn-ghost:hover { background: rgba(255, 255, 255, 0.32); }
+
+.btn-danger {
+  background: var(--danger-text);
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) { background: #be2638; }
+
+.btn-danger-soft {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.btn-danger-soft:hover { background: #ffd8dc; }
+
+.btn-full { width: 100%; padding: 13px; }
+.btn-sm { padding: 7px 14px; font-size: 0.86rem; }
+.btn-icon { width: 36px; height: 36px; padding: 0; }
+
+.icon-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.icon-btn:hover {
+  background: var(--ocean-50);
+  color: var(--ocean-600);
+}
+
+/* === Header & Tab Navigation === */
+.app-header {
+  background: linear-gradient(135deg, #2185ea 0%, #48a9fe 100%);
+  color: #fff;
+  padding: 16px 20px;
+  box-shadow: 0 4px 18px rgba(33, 133, 234, 0.2);
+}
+
+.header-inner {
+  max-width: 1140px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+
+.brand-title {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.brand-sub {
+  font-size: 0.85rem;
+  opacity: 0.92;
+}
+
+.tab-nav {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-soft);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.tab-nav-inner {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  display: flex;
+  gap: 8px;
+}
+
+.tab-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.96rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.tab-btn:hover {
+  background: var(--ocean-50);
+  color: var(--ocean-600);
+}
+
+.tab-btn.active {
+  background: var(--ocean-100);
+  color: var(--ocean-700);
+}
+
+/* === Main Container === */
+.app-main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 22px 16px 40px;
+}
+
+.tab-panel { display: none; }
+.tab-panel.active { display: block; animation: fadeIn 0.2s ease; }
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.card {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-soft);
+}
+
+/* === Toolbar Lịch trình === */
+.section-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.view-switcher {
+  display: inline-flex;
+  background: var(--surface);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-soft);
+}
+
+.view-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s;
+}
+
+.view-btn.active {
+  background: var(--ocean-500);
+  color: #fff;
+}
+
+/* === Grid Danh sách chuyến đi & Chi tiết === */
+.itinerary-grid {
+  display: grid;
+  grid-template-columns: 330px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.trips-sidebar {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-soft);
+  padding: 16px;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.panel-heading h2 {
+  font-size: 1.08rem;
+  color: var(--ocean-900);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.count-pill {
+  background: var(--ocean-100);
+  color: var(--ocean-700);
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.trips-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trip-item {
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border-soft);
+  background: #fafdff;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.trip-item:hover {
+  border-color: var(--ocean-300);
+  transform: translateY(-2px);
+}
+
+.trip-item.active {
+  border-color: var(--ocean-500);
+  background: var(--ocean-50);
+  box-shadow: 0 4px 12px rgba(43, 140, 238, 0.14);
+}
+
+.trip-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.trip-item-title {
+  font-family: 'Quicksand', sans-serif;
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: var(--ocean-900);
+}
+
+.trip-meta {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.badge-holiday { background: var(--warm-bg); color: var(--warm-text); }
+.badge-upcoming { background: var(--ocean-100); color: var(--ocean-700); }
+.badge-ongoing { background: var(--mint-bg); color: var(--mint-text); }
+.badge-past { background: #edf1f7; color: #64748b; }
+
+/* === Chi tiết chuyến đi & Timeline === */
+.trip-banner {
+  padding: 22px;
+  margin-bottom: 16px;
+  background: linear-gradient(135deg, #ffffff 0%, #eff7ff 100%);
+}
+
+.trip-banner-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.trip-banner h2 {
+  font-size: 1.4rem;
+  color: var(--ocean-900);
+  margin-bottom: 6px;
+}
+
+.trip-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.trip-banner-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: var(--text-muted);
+  font-size: 0.94rem;
+  margin-top: 8px;
+}
+
+.trip-banner-info span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trip-note-box {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border-left: 3px solid var(--ocean-400);
+  border-radius: 8px;
+  font-size: 0.92rem;
+  color: var(--text-main);
+  white-space: pre-line;
+}
+
+.timeline-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.day-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.day-pill {
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--text-muted);
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-family: 'Nunito', sans-serif;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.day-pill:hover {
+  border-color: var(--ocean-300);
+  color: var(--ocean-600);
+}
+
+.day-pill.active {
+  background: var(--ocean-500);
+  border-color: var(--ocean-500);
+  color: #fff;
+}
+
+.day-group {
+  margin-bottom: 18px;
+}
+
+.day-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 0 4px;
+}
+
+.day-group-title {
+  font-family: 'Quicksand', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ocean-700);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeline-list {
+  position: relative;
+  padding-left: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.timeline-list::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  background: var(--ocean-200);
+  border-radius: 2px;
+}
+
+.activity-card {
+  position: relative;
+  padding: 14px 16px;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  box-shadow: 0 4px 12px rgba(27, 108, 198, 0.05);
+}
+
+.activity-card::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 18px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ocean-500);
+  border: 3px solid var(--ocean-100);
+}
+
+.activity-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.activity-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.time-pill {
+  background: var(--ocean-100);
+  color: var(--ocean-700);
+  font-weight: 800;
+  font-size: 0.86rem;
+  padding: 2px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.activity-title {
+  font-family: 'Quicksand', sans-serif;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ocean-900);
+}
+
+.activity-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.activity-location {
+  margin-top: 6px;
+  font-size: 0.88rem;
+  color: var(--ocean-600);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.activity-location:hover { text-decoration: underline; }
+
+.activity-note {
+  margin-top: 6px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  white-space: pre-line;
+}
+
+/* === Lịch tháng (Calendar View) === */
+.calendar-card {
+  padding: 20px;
+}
+
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cal-title {
+  font-size: 1.2rem;
+  color: var(--ocean-900);
+  min-width: 155px;
+  text-align: center;
+}
+
+.calendar-hint {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.85rem;
+  color: var(--ocean-700);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.cal-cell {
+  min-height: 92px;
+  padding: 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: #fafdff;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+.cal-cell:hover {
+  border-color: var(--ocean-400);
+  background: var(--ocean-50);
+}
+
+.cal-cell.other-month {
+  opacity: 0.42;
+  background: #f4f7fb;
+}
+
+.cal-cell.today {
+  border: 2px solid var(--ocean-500);
+  background: #edf6ff;
+}
+
+.cal-day-num {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--ocean-900);
+}
+
+.cal-trip-chip {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--ocean-500);
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-trip-chip.holiday {
+  background: #f59e0b;
+}
+
+/* === Trạng thái trống & Placeholder === */
+.empty-state, .placeholder-card {
+  text-align: center;
+  padding: 40px 24px;
+  color: var(--text-muted);
+}
+
+.empty-state.small { padding: 24px 12px; }
+
+.empty-icon, .placeholder-icon {
+  font-size: 2.6rem;
+  color: var(--ocean-300);
+  margin-bottom: 12px;
+}
+
+.empty-state h3, .placeholder-card h2 {
+  color: var(--ocean-900);
+  margin-bottom: 8px;
+}
+
+/* === Modals & Forms === */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 42, 76, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.modal-box {
+  position: relative;
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  box-shadow: 0 20px 44px rgba(15, 45, 84, 0.25);
+  animation: popIn 0.2s ease;
+}
+
+.modal-sm { max-width: 390px; }
+
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.modal-header h3 {
+  font-size: 1.2rem;
+  color: var(--ocean-900);
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.form-group label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ocean-900);
+}
+
+.req { color: var(--danger-text); }
+
+.form-group input,
+.form-group textarea,
+.form-group select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: var(--text-main);
+  background: #fcfdff;
+}
+
+.form-group input:focus,
+.form-group textarea:focus,
+.form-group select:focus {
+  outline: none;
+  border-color: var(--ocean-400);
+  background: #fff;
+}
+
+.confirm-text {
+  color: var(--text-muted);
+  margin-bottom: 18px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* === Responsive cho điện thoại === */
+@media (max-width: 768px) {
+  .brand-title { font-size: 1.05rem; }
+  .brand-sub { font-size: 0.78rem; }
+
+  .tab-nav {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--border-soft);
+    border-bottom: none;
+    box-shadow: 0 -4px 16px rgba(20, 88, 168, 0.08);
+  }
+
+  .tab-nav-inner {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .tab-btn {
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 4px;
+    font-size: 0.74rem;
+    border-radius: 12px;
+  }
+
+  .tab-btn i { font-size: 1.1rem; }
+
+  .app-main {
+    padding: 16px 12px 92px;
+  }
+
+  .itinerary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .cal-cell {
+    min-height: 68px;
+    padding: 4px;
+  }
+
+  .cal-trip-chip {
+    font-size: 0.66rem;
+    padding: 2px 4px;
+  }
+
+  .toast-container {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+}
