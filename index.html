@@ -232,3 +232,93 @@
         </div>
 
         <div class="form-group">
+          <label for="trip-holiday">Dịp lễ / Nhãn (không bắt buộc)</label>
+          <input type="text" id="trip-holiday" placeholder="Ví dụ: Lễ 30/4, Cuối tuần, Kỷ niệm...">
+        </div>
+
+        <div class="form-group">
+          <label for="trip-note">Ghi chú chung</label>
+          <textarea id="trip-note" rows="3" placeholder="Mang kem chống nắng, đồ đôi màu xanh biển..."></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-soft" data-close-modal="trip-modal">Hủy</button>
+          <button type="submit" id="trip-submit-btn" class="btn btn-primary">Lưu chuyến đi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: THÊM / SỬA HOẠT ĐỘNG -->
+  <div id="activity-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="activity-modal"></div>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="activity-modal-title">Thêm hoạt động mới</h3>
+        <button type="button" class="icon-btn" data-close-modal="activity-modal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="activity-form" class="modal-form">
+        <input type="hidden" id="activity-id">
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="activity-date">Ngày <span class="req">*</span></label>
+            <input type="date" id="activity-date" required>
+          </div>
+          <div class="form-group">
+            <label for="activity-time">Giờ <span class="req">*</span></label>
+            <input type="time" id="activity-time" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="activity-title">Hoạt động <span class="req">*</span></label>
+          <input type="text" id="activity-title" placeholder="Ví dụ: Ăn sáng bánh căn, ngắm bình minh" required>
+        </div>
+
+        <div class="form-group">
+          <label for="activity-location">Địa điểm (không bắt buộc)</label>
+          <input type="text" id="activity-location" placeholder="Ví dụ: Dốc Phượt, Phú Quý">
+        </div>
+
+        <div class="form-group">
+          <label for="activity-note">Ghi chú</label>
+          <textarea id="activity-note" rows="3" placeholder="Đặt bàn trước hoặc đi sớm cho đỡ nắng..."></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-soft" data-close-modal="activity-modal">Hủy</button>
+          <button type="submit" id="activity-submit-btn" class="btn btn-primary">Lưu hoạt động</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: XÁC NHẬN XÓA -->
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="confirm-modal"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3 id="confirm-title">Xác nhận xóa</h3>
+        <button type="button" class="icon-btn" data-close-modal="confirm-modal">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <p id="confirm-message" class="confirm-text">Bạn chắc chắn muốn xóa mục này chứ?</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-soft" data-close-modal="confirm-modal">Để sau</button>
+        <button type="button" id="confirm-ok-btn" class="btn btn-danger">Xóa luôn</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK compat (ghim đúng phiên bản 10.14.1) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
