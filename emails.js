@@ -1,9 +1,9 @@
 // =========================================================
-// GIAI ĐOẠN 4 - TAB GỬI THƯ V6 (HOÀN CHỈNH)
-// - Khóa Host Passcode (5 lần la bàn / Ctrl+Shift+E)
-// - Đổi mật khẩu chính tại màn hình khóa (5 lần vòng tròn xanh / Ctrl+Shift+P)
-// - Ảnh bìa: tự kiểm tra link ảnh sống/chết, tối ưu link Drive cho Gmail, chọn nhanh từ Tab Kỷ niệm
-// - Địa điểm hẹn chuẩn sau sáp nhập phường/xã: tự tách Tên quán · Phường/Xã & gắn link ghim Maps chính xác
+// GIAI ĐOẠN 4 - TAB GỬI THƯ V7 (KHÓA AN TOÀN CHỐNG GỬI NHẦM)
+// - Chặn tuyệt đối phím Enter tự gửi form (đổi nút gửi sang type="button")
+// - Bắt buộc hộp thoại Xác nhận 2 bước trước khi gọi Google Apps Script
+// - Không tự điền sẵn email người nhận khi mới mở tab
+// - Giữ nguyên: Khóa Host Passcode, Đổi mật khẩu chính, Ảnh bìa, Ghim Google Maps
 // =========================================================
 
 const EMAIL_THEMES = {
@@ -149,8 +149,11 @@ const EmailState = {
   selectedTemplateId: "date-ticket",
   selectedThemeId: "pastel",
   coverCheckSeq: 0,
-  coverStatus: "empty", // "empty" | "checking" | "ok" | "invalid"
+  coverStatus: "empty",
   coverValidUrl: "",
+  pendingSendData: null,
+  lastSentSignature: "",
+  lastSentAtMs: 0,
   config: {
     scriptUrl: "",
     secretToken: "chanxin-hiudia-2026",
@@ -196,7 +199,7 @@ function getEmailTabButtons() {
     .querySelectorAll('[data-tab="emails"], [data-tab="email"], [data-tab="letters"], [data-target="tab-emails"]')
     .forEach((el) => found.add(el));
   document.querySelectorAll("button, a, .tab-btn").forEach((el) => {
-    if (el.closest("#tab-emails, #em-host-gate-modal, #em-mainpass-modal")) return;
+    if (el.closest("#tab-emails, #em-host-gate-modal, #em-mainpass-modal, #em-confirm-send-modal")) return;
     const t = (el.textContent || "").trim().toLowerCase();
     if (t === "gửi thư" || t === "gui thu") found.add(el);
   });
@@ -222,9 +225,9 @@ function enforceEmailTabVisibility() {
 }
 
 function injectEmailStyles() {
-  if (document.getElementById("emails-v6-styles")) return;
+  if (document.getElementById("emails-v7-styles")) return;
   const style = document.createElement("style");
-  style.id = "emails-v6-styles";
+  style.id = "emails-v7-styles";
   style.textContent = `
     body:not(.host-emails-unlocked) [data-tab="emails"],
     body:not(.host-emails-unlocked) [data-tab="email"],
@@ -233,12 +236,23 @@ function injectEmailStyles() {
     #tab-emails:not(.host-unlocked) { display: none !important; }
 
     #em-host-gate-modal:not(.hidden),
-    #em-mainpass-modal:not(.hidden) {
+    #em-mainpass-modal:not(.hidden),
+    #em-confirm-send-modal:not(.hidden) {
       position: fixed !important; inset: 0 !important;
       display: flex !important; align-items: center !important; justify-content: center !important;
       z-index: 999999 !important;
     }
-    #em-host-gate-modal.hidden, #em-mainpass-modal.hidden { display: none !important; }
+    #em-host-gate-modal.hidden, #em-mainpass-modal.hidden, #em-confirm-send-modal.hidden { display: none !important; }
+
+    .em-confirm-summary {
+      background: #f5faff; border: 1.5px solid #cde5fd; border-radius: 12px;
+      padding: 12px 14px; margin-bottom: 14px; font-size: 0.88rem; color: #123458;
+      display: flex; flex-direction: column; gap: 6px; line-height: 1.45;
+    }
+    .em-confirm-to {
+      font-size: 0.96rem; font-weight: 800; color: #b91c1c;
+      background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 6px 10px;
+    }
 
     .em-host-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -791,7 +805,7 @@ function bindSecretHostTriggers() {
       return;
     }
 
-    if (target.closest("input, textarea, select, button, a, label, #em-mainpass-modal, #em-host-gate-modal, #decor-dock, #decor-tree-wrap")) return;
+    if (target.closest("input, textarea, select, button, a, label, #em-mainpass-modal, #em-host-gate-modal, #em-confirm-send-modal, #decor-dock, #decor-tree-wrap")) return;
     const rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null;
     const isBackdrop = target === document.body || target === document.documentElement || (rect && rect.height > window.innerHeight * 0.72);
     if (!isBackdrop) {
@@ -813,7 +827,7 @@ function bindSecretHostTriggers() {
 }
 
 // =========================================================
-// 3. XỬ LÝ ẢNH BÌA (CHỐNG LỖI) & ĐỊA ĐIỂM + GHIM GOOGLE MAPS
+// 3. XỬ LÝ ẢNH BÌA & ĐỊA ĐIỂM + GHIM GOOGLE MAPS CHÍNH XÁC
 // =========================================================
 
 function formatTextToHtml(str) {
@@ -850,12 +864,10 @@ function formatTripRangeForEmail(trip) {
   return s === e ? s : `${s} ➔ ${e}`;
 }
 
-// Chuẩn hóa link ảnh (chuyển Drive sang lh3.googleusercontent.com để Gmail tải ổn định)
 function normalizeCoverImageUrl(rawUrl) {
   const s = String(rawUrl || "").trim();
   if (!s || !/^https?:\/\//i.test(s)) return { url: "", reason: "empty" };
 
-  // Chặn sớm các link trang web không phải file ảnh (Pngtree, Pinterest, Google Search...)
   if (
     /pngtree\.com\/(free-|so\/|freepng\/)/i.test(s) ||
     /pinterest\.com\/pin\//i.test(s) ||
@@ -864,16 +876,14 @@ function normalizeCoverImageUrl(rawUrl) {
   ) {
     return {
       url: "",
-      reason: "Link bạn dán là đường dẫn trang web/thư mục, không phải link trực tiếp của file ảnh. Hãy chuột phải vào ảnh → chọn \"Sao chép địa chỉ hình ảnh\", hoặc dán link 1 ảnh trên Google Drive đã bật quyền Người xem."
+      reason: "Link bạn dán là đường dẫn trang web/thư mục, không phải file ảnh trực tiếp. Hãy chuột phải vào ảnh → chọn \"Sao chép địa chỉ hình ảnh\", hoặc dán link 1 ảnh trên Google Drive đã bật quyền Người xem."
     };
   }
 
   const m1 = s.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
   const m2 = s.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]{10,})/);
   const fileId = (m1 && m1[1]) || (m2 && m2[1]) || "";
-  if (fileId) {
-    return { url: `https://lh3.googleusercontent.com/d/${fileId}=w1000`, isDrive: true };
-  }
+  if (fileId) return { url: `https://lh3.googleusercontent.com/d/${fileId}=w1000`, isDrive: true };
   return { url: s, isDrive: false };
 }
 
@@ -932,7 +942,7 @@ function validateCoverImageLive(rawUrl) {
     if (statusEl) {
       const tip = norm.isDrive
         ? "Không tải được ảnh Google Drive — hãy mở ảnh trên Drive, bật chia sẻ \"Bất kỳ ai có đường liên kết → Người xem\" rồi dán lại."
-        : "Link này không phải ảnh trực tiếp hoặc trang nguồn (như Pngtree/web khác) đang chặn hiển thị. Thiệp sẽ tự bỏ ảnh này để không bị lỗi khi gửi.";
+        : "Link này không phải ảnh trực tiếp hoặc trang nguồn đang chặn hiển thị. Thiệp sẽ tự bỏ ảnh này để không bị lỗi khi gửi.";
       statusEl.className = "em-cover-status is-warn";
       statusEl.innerHTML = `<i class="fa-solid fa-circle-xmark"></i> <span>${tip}</span>`;
     }
@@ -944,7 +954,6 @@ function validateCoverImageLive(rawUrl) {
 function renderAlbumCoverPicks() {
   const wrap = document.getElementById("em-album-picks");
   if (!wrap) return;
-
   const albState = typeof AlbumState !== "undefined" ? AlbumState : null;
   if (!albState) { wrap.classList.add("hidden"); return; }
 
@@ -964,27 +973,13 @@ function renderAlbumCoverPicks() {
     }
   });
 
-  if (picks.length === 0) {
-    wrap.classList.add("hidden");
-    wrap.innerHTML = "";
-    return;
-  }
-
+  if (picks.length === 0) { wrap.classList.add("hidden"); wrap.innerHTML = ""; return; }
   wrap.classList.remove("hidden");
-  wrap.innerHTML = picks
-    .slice(0, 8)
-    .map(
-      (p) => `
-        <button type="button" class="em-album-pick-btn" data-pick-cover="${emailEscape(p.url)}" title="Chọn ảnh này làm ảnh bìa">
-          <img src="${emailEscape(p.thumb)}" alt="" loading="lazy">
-          <span>${emailEscape(p.label.slice(0, 18))}</span>
-        </button>
-      `
-    )
-    .join("");
+  wrap.innerHTML = picks.slice(0, 8).map((p) =>
+    `<button type="button" class="em-album-pick-btn" data-pick-cover="${emailEscape(p.url)}" title="Chọn ảnh này làm ảnh bìa"><img src="${emailEscape(p.thumb)}" alt="" loading="lazy"><span>${emailEscape(p.label.slice(0, 18))}</span></button>`
+  ).join("");
 }
 
-// Trích xuất link Maps hợp lệ (kể cả khi người dùng dán đoạn chia sẻ dài từ app điện thoại)
 function extractMapsUrl(rawText) {
   const s = String(rawText || "").trim();
   if (!s) return "";
@@ -992,42 +987,28 @@ function extractMapsUrl(rawText) {
   return m ? m[0].replace(/[),.;]+$/, "") : "";
 }
 
-// Tách địa chỉ thành "Tên quán · Phường/Xã" nổi bật + "Địa chỉ đầy đủ" bên dưới
 function parseLocationDisplay(rawLoc) {
   const clean = String(rawLoc || "").trim();
   if (!clean) return { headline: "TP. Hồ Chí Minh", fullAddress: "" };
-
   const parts = clean.split(",").map((p) => p.trim()).filter(Boolean);
   if (parts.length === 1) return { headline: parts[0], fullAddress: "" };
 
   const placeName = parts[0];
   const rest = parts.slice(1);
-
-  // Tìm tên Phường / Xã / Đặc khu / Thị trấn mới (hoặc Quận nếu người dùng ghi theo kiểu cũ)
   const wardPart =
     rest.find((p) => /^(p\.?\s+|phường\s+|x\.?\s+|xã\s+|tt\.?\s+|thị trấn\s+|đặc khu\s+)/i.test(p)) ||
-    rest.find((p) => /^(q\.?\s+|quận\s+)/i.test(p)) ||
-    "";
+    rest.find((p) => /^(q\.?\s+|quận\s+)/i.test(p)) || "";
 
   const headline = wardPart && wardPart.toLowerCase() !== placeName.toLowerCase()
-    ? `${placeName} · ${wardPart}`
-    : placeName;
+    ? `${placeName} · ${wardPart}` : placeName;
 
-  return {
-    headline,
-    fullAddress: rest.join(", ")
-  };
+  return { headline, fullAddress: rest.join(", ") };
 }
 
-// Nếu dán link Maps đầy đủ trên máy tính (/maps/place/Ten+Quan/...), gợi ý tự điền tên quán nếu ô đang trống
 function tryExtractPlaceNameFromDesktopMapsUrl(url) {
   const m = String(url || "").match(/\/maps\/place\/([^\/@?]+)/i);
   if (!m) return "";
-  try {
-    return decodeURIComponent(m[1].replace(/\+/g, " ")).trim();
-  } catch (e) {
-    return "";
-  }
+  try { return decodeURIComponent(m[1].replace(/\+/g, " ")).trim(); } catch (e) { return ""; }
 }
 
 function parseScheduleTextToBlocks(rawText) {
@@ -1042,15 +1023,11 @@ function parseScheduleTextToBlocks(rawText) {
       currentBlock = { heading: headerMatch[1].trim(), items: [] };
       return;
     }
-
     const parts = line.split("|").map((p) => p.trim());
     if (parts.length >= 2) {
-      let loc = "";
-      let mapLink = "";
-      if (parts.length >= 4 && /^https?:\/\//i.test(parts[3])) {
-        loc = parts[2];
-        mapLink = extractMapsUrl(parts[3]);
-      } else if (parts.length >= 3) {
+      let loc = "", mapLink = "";
+      if (parts.length >= 4 && /^https?:\/\//i.test(parts[3])) { loc = parts[2]; mapLink = extractMapsUrl(parts[3]); }
+      else if (parts.length >= 3) {
         if (/^https?:\/\//i.test(parts[2])) mapLink = extractMapsUrl(parts[2]);
         else loc = parts[2];
       }
@@ -1106,9 +1083,7 @@ async function pullTripActivitiesIntoForm(tripId, isSilent = false) {
     }
 
     if (EmailState.activeGroup === "date") {
-      if (miniArea) {
-        miniArea.value = acts.map((a) => `${a.startTime || "•"} | ${a.title || "Hoạt động"}${a.location ? ` | ${a.location}` : ""}`).join("\n");
-      }
+      if (miniArea) miniArea.value = acts.map((a) => `${a.startTime || "•"} | ${a.title || "Hoạt động"}${a.location ? ` | ${a.location}` : ""}`).join("\n");
       const firstTime = acts.find((a) => /^\d{2}:\d{2}$/.test(a.startTime || ""))?.startTime;
       if (firstTime && startInput) startInput.value = firstTime;
       const lastTime = [...acts].reverse().find((a) => /^\d{2}:\d{2}$/.test(a.startTime || ""))?.startTime;
@@ -1137,49 +1112,45 @@ async function pullTripActivitiesIntoForm(tripId, isSilent = false) {
 }
 
 // =========================================================
-// 4. DỰNG EMAIL HTML BẮT MẮT & GHIM GOOGLE MAPS TRỰC TIẾP
+// 4. DỰNG EMAIL HTML (TÁCH RÕ CHẾ ĐỘ XEM TRƯỚC & GỬI THẬT)
 // =========================================================
 
 function renderCompactTimelineHtml(blocks, theme) {
   if (!blocks || blocks.length === 0) return "";
-  return blocks
-    .map((blk) => {
-      const headRow = blk.heading
-        ? `<tr><td colspan="2" style="padding:8px 12px;background-color:${theme.dayHeadBg};color:${theme.dayHeadText};font-size:12px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;border-radius:8px;">🗓️ ${emailEscape(blk.heading)}</td></tr>`
-        : "";
+  return blocks.map((blk) => {
+    const headRow = blk.heading
+      ? `<tr><td colspan="2" style="padding:8px 12px;background-color:${theme.dayHeadBg};color:${theme.dayHeadText};font-size:12px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;border-radius:8px;">🗓️ ${emailEscape(blk.heading)}</td></tr>`
+      : "";
 
-      const itemRows = blk.items
-        .map((it) => {
-          const titleHtml = it.mapLink && !it.loc
-            ? `<a href="${emailEscape(it.mapLink)}" target="_blank" style="color:#123458;text-decoration:none;border-bottom:1.5px dashed ${theme.accent};">${emailEscape(it.title)} <span style="font-size:12px;color:${theme.accent};">📍Maps</span></a>`
-            : emailEscape(it.title);
+    const itemRows = blk.items.map((it) => {
+      const titleHtml = it.mapLink && !it.loc
+        ? `<a href="${emailEscape(it.mapLink)}" target="_blank" rel="noopener noreferrer" style="color:#123458;text-decoration:none;border-bottom:1.5px dashed ${theme.accent};">${emailEscape(it.title)} <span style="font-size:12px;color:${theme.accent};">📍Maps</span></a>`
+        : emailEscape(it.title);
 
-          let locHtml = "";
-          if (it.loc) {
-            const locHref = it.mapLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.loc)}`;
-            locHtml = `<div style="font-size:12px;margin-top:3px;"><a href="${emailEscape(locHref)}" target="_blank" style="color:${theme.accent};text-decoration:none;font-weight:700;">📍 ${emailEscape(it.loc)} ↗</a></div>`;
-          }
+      let locHtml = "";
+      if (it.loc) {
+        const locHref = it.mapLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.loc)}`;
+        locHtml = `<div style="font-size:12px;margin-top:3px;"><a href="${emailEscape(locHref)}" target="_blank" rel="noopener noreferrer" style="color:${theme.accent};text-decoration:none;font-weight:700;">📍 ${emailEscape(it.loc)} ↗</a></div>`;
+      }
 
-          return `
-            <tr>
-              <td width="64" valign="top" style="padding:8px 8px 8px 0;border-bottom:1px dashed #e5eef8;">
-                <span style="display:inline-block;padding:3px 8px;border-radius:999px;background-color:${theme.accentSoft};color:${theme.accent};font-size:12px;font-weight:800;white-space:nowrap;">${emailEscape(it.time)}</span>
-              </td>
-              <td valign="top" style="padding:8px 0;border-bottom:1px dashed #e5eef8;">
-                <div style="font-size:14px;font-weight:700;color:#123458;line-height:1.4;">${titleHtml}</div>
-                ${locHtml}
-              </td>
-            </tr>
-          `;
-        })
-        .join("");
+      return `
+        <tr>
+          <td width="64" valign="top" style="padding:8px 8px 8px 0;border-bottom:1px dashed #e5eef8;">
+            <span style="display:inline-block;padding:3px 8px;border-radius:999px;background-color:${theme.accentSoft};color:${theme.accent};font-size:12px;font-weight:800;white-space:nowrap;">${emailEscape(it.time)}</span>
+          </td>
+          <td valign="top" style="padding:8px 0;border-bottom:1px dashed #e5eef8;">
+            <div style="font-size:14px;font-weight:700;color:#123458;line-height:1.4;">${titleHtml}</div>
+            ${locHtml}
+          </td>
+        </tr>
+      `;
+    }).join("");
 
-      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:12px;">${headRow}${itemRows}</table>`;
-    })
-    .join("");
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:12px;">${headRow}${itemRows}</table>`;
+  }).join("");
 }
 
-function buildEmailHtml(formData) {
+function buildEmailHtml(formData, isPreview = false) {
   const tpl = getTemplateById(formData.templateId);
   const theme = getThemeById(formData.themeId || tpl.defaultTheme);
   const fromName = emailEscape(formData.fromName || "Chân Xìn");
@@ -1190,7 +1161,6 @@ function buildEmailHtml(formData) {
   const extraText = formatTextToHtml(formData.extra || "");
   const trip = formData.trip || null;
 
-  // Chỉ chèn ảnh bìa khi đã xác nhận là ảnh hợp lệ (không bao giờ gửi khung ảnh vỡ)
   const coverUrl = EmailState.coverStatus === "ok" && EmailState.coverValidUrl ? EmailState.coverValidUrl : "";
   const coverHtml = coverUrl
     ? `<tr><td style="padding:0;background-color:#eaf4ff;"><img src="${emailEscape(coverUrl)}" alt="Ảnh bìa thiệp" width="580" style="display:block;width:100%;max-height:245px;object-fit:cover;border:0;"></td></tr>`
@@ -1209,7 +1179,6 @@ function buildEmailHtml(formData) {
     const exactPinUrl = extractMapsUrl(formData.mapsUrl);
     const finalMapsHref = exactPinUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
     const mapsBtnLabel = exactPinUrl ? "🗺️ Mở ghim chính xác trên Google Maps" : "🗺️ Mở địa điểm trên Google Maps";
-
     const miniHtml = renderCompactTimelineHtml(parseScheduleTextToBlocks(formData.miniSchedule), theme);
 
     mainFeatureHtml = `
@@ -1241,13 +1210,13 @@ function buildEmailHtml(formData) {
                 <td colspan="2" style="padding-top:12px;border-top:1px solid #eceff4;">
                   <div style="font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">📍 Địa điểm hẹn (nhấn để mở Google Maps)</div>
                   <div style="margin-top:5px;">
-                    <a href="${emailEscape(finalMapsHref)}" target="_blank" style="font-size:16px;font-weight:800;color:${theme.accent};text-decoration:none;border-bottom:1.5px dashed ${theme.accent};line-height:1.45;">
+                    <a href="${emailEscape(finalMapsHref)}" target="_blank" rel="noopener noreferrer" style="font-size:16px;font-weight:800;color:${theme.accent};text-decoration:none;border-bottom:1.5px dashed ${theme.accent};line-height:1.45;">
                       ${emailEscape(locInfo.headline)} ↗
                     </a>
                   </div>
                   ${locInfo.fullAddress ? `<div style="font-size:13px;color:#475569;margin-top:4px;line-height:1.45;">${emailEscape(locInfo.fullAddress)}</div>` : ""}
                   <div style="margin-top:11px;">
-                    <a href="${emailEscape(finalMapsHref)}" target="_blank" style="display:inline-block;padding:8px 15px;border-radius:999px;background-color:#ffffff;border:1.5px solid ${theme.accentBorder};color:${theme.accent};font-size:12px;font-weight:800;text-decoration:none;">${mapsBtnLabel}</a>
+                    <a href="${emailEscape(finalMapsHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:8px 15px;border-radius:999px;background-color:#ffffff;border:1.5px solid ${theme.accentBorder};color:${theme.accent};font-size:12px;font-weight:800;text-decoration:none;">${mapsBtnLabel}</a>
                   </div>
                 </td>
               </tr>
@@ -1303,7 +1272,7 @@ function buildEmailHtml(formData) {
                   ? `<tr><td colspan="2" style="padding-top:10px;border-top:1px solid #eceff4;">
                       <div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:800;">🚌 Giờ xuất phát &amp; Điểm đón</div>
                       <div style="font-size:14px;color:#0f2f54;font-weight:700;margin-top:3px;">
-                        ${departMaps ? `<a href="${emailEscape(departMaps)}" target="_blank" style="color:${theme.accent};text-decoration:none;border-bottom:1.5px dashed ${theme.accent};">${emailEscape(departInfo)} ↗</a>` : emailEscape(departInfo)}
+                        ${departMaps ? `<a href="${emailEscape(departMaps)}" target="_blank" rel="noopener noreferrer" style="color:${theme.accent};text-decoration:none;border-bottom:1.5px dashed ${theme.accent};">${emailEscape(departInfo)} ↗</a>` : emailEscape(departInfo)}
                       </div>
                     </td></tr>`
                   : ""
@@ -1353,10 +1322,21 @@ function buildEmailHtml(formData) {
 
   let ctaHtml = "";
   if (replyEmail) {
-    const replySub = tpl.group === "apology" ? `Re: ${formData.subject || "Hết giận rồi nè"}` : `💙 Chốt kèo: ${formData.subject || "Đi chơi thôi!"}`;
-    const replyBody = tpl.group === "apology" ? `Anh ơi, em đã đọc thư rồi nè...` : `Chốt kèo này luôn nha! Em đã xem lịch rồi 💙`;
-    const mailtoHref = `mailto:${encodeURIComponent(replyEmail)}?subject=${encodeURIComponent(replySub)}&body=${encodeURIComponent(replyBody)}`;
-    ctaHtml = `<div style="text-align:center;margin:22px 0 8px;"><a href="${mailtoHref}" style="display:inline-block;padding:12px 26px;border-radius:999px;background-color:${theme.btnBg};color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;">${tpl.group === "apology" ? "💙 Nhắn lại cho anh nhé" : "💙 Chốt kèo này luôn!"}</a></div>`;
+    const btnText = tpl.group === "apology" ? "💙 Nhắn lại cho anh nhé" : "💙 Chốt kèo này luôn!";
+    if (isPreview) {
+      // Trong khung Xem trước không kích hoạt popup mailto của Windows
+      ctaHtml = `
+        <div style="text-align:center;margin:22px 0 8px;">
+          <span title="Khi người nhận bấm nút này trong Gmail, ứng dụng sẽ mở khung trả lời nhanh cho bạn" style="display:inline-block;padding:12px 26px;border-radius:999px;background-color:${theme.btnBg};color:#ffffff;font-size:14px;font-weight:800;cursor:default;">${btnText}</span>
+          <div style="font-size:11px;color:#64748b;margin-top:5px;">(Nút trả lời nhanh — hoạt động khi người nhận mở trong Gmail)</div>
+        </div>
+      `;
+    } else {
+      const replySub = tpl.group === "apology" ? `Re: ${formData.subject || "Hết giận rồi nè"}` : `💙 Chốt kèo: ${formData.subject || "Đi chơi thôi!"}`;
+      const replyBody = tpl.group === "apology" ? `Anh ơi, em đã đọc thư rồi nè...` : `Chốt kèo này luôn nha! Em đã xem lịch rồi 💙`;
+      const mailtoHref = `mailto:${encodeURIComponent(replyEmail)}?subject=${encodeURIComponent(replySub)}&body=${encodeURIComponent(replyBody)}`;
+      ctaHtml = `<div style="text-align:center;margin:22px 0 8px;"><a href="${mailtoHref}" style="display:inline-block;padding:12px 26px;border-radius:999px;background-color:${theme.btnBg};color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;">${btnText}</a></div>`;
+    }
   }
 
   return `<!DOCTYPE html>
@@ -1401,7 +1381,7 @@ function buildEmailHtml(formData) {
 }
 
 // =========================================================
-// 5. DỰNG GIAO DIỆN TAB GỬI THƯ V6
+// 5. DỰNG GIAO DIỆN TAB GỬI THƯ V7 + MODAL XÁC NHẬN GỬI
 // =========================================================
 
 function mountEmailTabUI() {
@@ -1415,7 +1395,7 @@ function mountEmailTabUI() {
   panel.innerHTML = `
     <div id="em-root" class="em-wrap">
       <div class="em-host-bar">
-        <div class="em-host-bar-info"><i class="fa-solid fa-user-shield"></i><span>Chế độ Host · Tab Gửi thư sẽ tự ẩn lại khi tải lại trang</span></div>
+        <div class="em-host-bar-info"><i class="fa-solid fa-user-shield"></i><span>Chế độ Host · Đã bật khóa chống gửi nhầm (Enter không gửi thư)</span></div>
         <div class="em-host-bar-actions">
           <button type="button" id="em-change-mainpass-btn" class="em-host-btn"><i class="fa-solid fa-lock"></i> Đổi mật khẩu chính</button>
           <button type="button" id="em-change-passcode-btn" class="em-host-btn"><i class="fa-solid fa-key"></i> Đổi Passcode Host</button>
@@ -1463,11 +1443,11 @@ function mountEmailTabUI() {
           <div class="em-theme-bar"><span class="em-theme-label"><i class="fa-solid fa-palette"></i> Tông màu:</span>${themePillsHtml}</div>
           <div id="em-templates-grid" class="em-templates-grid"></div>
 
-          <form id="em-compose-form" class="em-form">
+          <form id="em-compose-form" class="em-form" novalidate>
             <div class="form-group">
-              <label for="em-to-email">Email người nhận <span class="req">*</span></label>
+              <label for="em-to-email">Email người nhận <span class="req">*</span> (mặc định để trống để tránh gửi nhầm)</label>
               <div id="em-quick-recipients" class="em-quick-recipients"></div>
-              <input type="email" id="em-to-email" placeholder="nhap-email-nguoi-nhan@gmail.com" required>
+              <input type="email" id="em-to-email" placeholder="Bấm nút chọn nhanh ở trên hoặc tự nhập email...">
             </div>
 
             <div class="form-row">
@@ -1480,7 +1460,6 @@ function mountEmailTabUI() {
               <select id="em-trip-select"><option value="">-- Tự nhập thủ công --</option></select>
             </div>
 
-            <!-- KHỐI HẸN TP.HCM -->
             <div id="em-date-fields" class="em-sub-box">
               <div class="em-sub-box-head"><span><i class="fa-regular fa-clock"></i> Thời gian &amp; Ghim Google Maps chính xác</span></div>
               <div class="form-group"><label for="em-date-day">Ngày hẹn</label><input type="date" id="em-date-day"></div>
@@ -1506,7 +1485,6 @@ function mountEmailTabUI() {
               </div>
             </div>
 
-            <!-- KHỐI DU LỊCH 2N1Đ / 3N2Đ -->
             <div id="em-trip-fields" class="em-sub-box hidden">
               <div class="em-sub-box-head">
                 <span><i class="fa-solid fa-route"></i> Lịch trình chuyến đi 2N1Đ / 3N2Đ</span>
@@ -1524,10 +1502,9 @@ function mountEmailTabUI() {
               </div>
             </div>
 
-            <!-- ẢNH BÌA THIỆP (CÓ KIỂM TRA TRỰC TIẾP + CHỌN TỪ ALBUM) -->
             <div class="form-group">
               <div class="em-label-row">
-                <label for="em-cover-url">Link ảnh bìa thiệp (tùy chọn — dùng ảnh Drive công khai hoặc link file .jpg/.png)</label>
+                <label for="em-cover-url">Link ảnh bìa thiệp (tùy chọn — ảnh Drive công khai hoặc link .jpg/.png)</label>
                 <button type="button" id="em-clear-cover-btn" class="em-mini-action"><i class="fa-solid fa-eraser"></i> Xóa ảnh</button>
               </div>
               <input type="url" id="em-cover-url" placeholder="https://drive.google.com/file/d/.../view hoặc https://.../anh.jpg">
@@ -1535,14 +1512,14 @@ function mountEmailTabUI() {
               <div id="em-album-picks" class="em-album-picks hidden"></div>
             </div>
 
-            <div class="form-group"><label for="em-subject">Tiêu đề email (Subject) <span class="req">*</span></label><input type="text" id="em-subject" required></div>
+            <div class="form-group"><label for="em-subject">Tiêu đề email (Subject) <span class="req">*</span></label><input type="text" id="em-subject"></div>
             <div class="form-group"><label for="em-headline">Dòng tiêu đề lớn trên thiệp</label><input type="text" id="em-headline"></div>
-            <div class="form-group"><label for="em-message">Lời nhắn gửi <span class="req">*</span></label><textarea id="em-message" rows="4" required></textarea></div>
+            <div class="form-group"><label for="em-message">Lời nhắn gửi <span class="req">*</span></label><textarea id="em-message" rows="4"></textarea></div>
             <div class="form-group"><label for="em-extra" id="em-extra-label">Ghi chú đặc biệt</label><textarea id="em-extra" rows="2"></textarea></div>
 
             <div class="em-send-bar">
-              <span class="em-secret-note"><i class="fa-regular fa-eye"></i> Bấm thử link Google Maps ngay trong khung xem trước bên cạnh.</span>
-              <button type="submit" id="em-send-btn" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Gửi thiệp ngay</button>
+              <span class="em-secret-note"><i class="fa-solid fa-shield-check"></i> Sẽ hỏi xác nhận 2 bước trước khi gửi thật.</span>
+              <button type="button" id="em-send-btn" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Gửi thiệp ngay</button>
             </div>
           </form>
         </div>
@@ -1574,6 +1551,36 @@ function mountEmailTabUI() {
     </div>
   `;
 
+  // Modal xác nhận 2 bước trước khi gửi thư thật
+  if (!document.getElementById("em-confirm-send-modal")) {
+    const cm = document.createElement("div");
+    cm.id = "em-confirm-send-modal";
+    cm.className = "modal hidden";
+    cm.setAttribute("role", "dialog");
+    cm.setAttribute("aria-modal", "true");
+    cm.innerHTML = `
+      <div class="modal-backdrop" data-close-confirm-send="true"></div>
+      <div class="modal-box modal-sm">
+        <div class="modal-header">
+          <h3><i class="fa-solid fa-paper-plane"></i> Xác nhận gửi thư thật?</h3>
+          <button type="button" class="icon-btn" data-close-confirm-send="true"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="em-confirm-send-body" class="em-confirm-summary"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-soft" data-close-confirm-send="true">Hủy, kiểm tra lại</button>
+          <button type="button" id="em-confirm-send-yes" class="btn btn-primary"><i class="fa-solid fa-check"></i> Xác nhận gửi thật</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(cm);
+    cm.querySelectorAll("[data-close-confirm-send]").forEach((el) => el.addEventListener("click", () => {
+      EmailState.pendingSendData = null;
+      emCloseModal("em-confirm-send-modal");
+    }));
+    document.getElementById("em-confirm-send-yes").addEventListener("click", executeSendEmail);
+  }
+
+  // Modal xem lại lịch sử thư
   if (!document.getElementById("em-history-modal")) {
     const modal = document.createElement("div");
     modal.id = "em-history-modal";
@@ -1689,13 +1696,12 @@ function renderEmailConfigStatus() {
 
 function renderQuickRecipients() {
   const wrap = document.getElementById("em-quick-recipients");
-  const toInput = document.getElementById("em-to-email");
   if (!wrap) return;
   const chips = [];
+  if (EmailState.config.chanxinEmail) chips.push(`<button type="button" class="em-chip-btn" data-quick-to="chanxin">🧪 Gửi test Chân Xìn (${emailEscape(EmailState.config.chanxinEmail)})</button>`);
   if (EmailState.config.hiudiaEmail) chips.push(`<button type="button" class="em-chip-btn" data-quick-to="hiudia">💙 Gửi Hỉu Dìa (${emailEscape(EmailState.config.hiudiaEmail)})</button>`);
-  if (EmailState.config.chanxinEmail) chips.push(`<button type="button" class="em-chip-btn" data-quick-to="chanxin">🌊 Gửi Chân Xìn (${emailEscape(EmailState.config.chanxinEmail)})</button>`);
   wrap.innerHTML = chips.join("");
-  if (toInput && !toInput.value && EmailState.config.hiudiaEmail) { toInput.value = EmailState.config.hiudiaEmail; updateEmailPreview(); }
+  // KHÔNG tự động điền email người nhận để tránh gửi nhầm lúc đang thử nghiệm
 }
 
 function renderTemplateCards() {
@@ -1804,7 +1810,7 @@ function updateEmailPreview() {
   document.getElementById("em-preview-to").textContent = data.toEmail || "(chưa nhập email người nhận)";
   document.getElementById("em-preview-subject").textContent = data.subject || "(chưa có tiêu đề)";
   document.getElementById("em-preview-badge").textContent = tpl.name;
-  iframe.srcdoc = buildEmailHtml(data);
+  iframe.srcdoc = buildEmailHtml(data, true);
 }
 
 function formatSentTimeVN(ts) {
@@ -1843,7 +1849,7 @@ function renderEmailHistory() {
 }
 
 // =========================================================
-// 7. LƯU CẤU HÌNH, GỬI THƯ & GẮN SỰ KIỆN
+// 7. LƯU CẤU HÌNH, XÁC NHẬN 2 BƯỚC & GỬI THƯ THẬT
 // =========================================================
 
 async function handleSaveEmailConfig(e) {
@@ -1876,8 +1882,7 @@ async function handleSaveEmailConfig(e) {
   }
 }
 
-async function handleSendEmail(e) {
-  e.preventDefault();
+function requestSendConfirmation() {
   if (EmailState.isSending) return;
   if (!navigator.onLine) { emNotify("Đang mất mạng, không thể gửi thư lúc này.", "error"); return; }
 
@@ -1889,18 +1894,54 @@ async function handleSendEmail(e) {
   }
 
   const data = collectCurrentEmailData();
-  if (!data.toEmail || !data.toEmail.includes("@")) { emNotify("Vui lòng nhập đúng địa chỉ email người nhận.", "error"); return; }
-  if (!data.subject || !data.message.trim()) { emNotify("Vui lòng nhập đầy đủ tiêu đề và nội dung lời nhắn.", "error"); return; }
-
-  const rawCover = (document.getElementById("em-cover-url")?.value || "").trim();
-  if (rawCover && EmailState.coverStatus === "invalid") {
-    emNotify("Link ảnh bìa đang bị lỗi nên thiệp sẽ được gửi không kèm ảnh bìa (hoặc bạn đổi sang link ảnh hợp lệ rồi gửi lại nhé).", "info");
+  if (!data.toEmail || !data.toEmail.includes("@")) {
+    emNotify("Vui lòng nhập hoặc chọn email người nhận trước khi gửi.", "error");
+    document.getElementById("em-to-email")?.focus();
+    return;
+  }
+  if (!data.subject || !data.message.trim()) {
+    emNotify("Vui lòng nhập đầy đủ tiêu đề và nội dung lời nhắn.", "error");
+    return;
   }
 
-  const htmlBody = buildEmailHtml(data);
+  // Chống gửi trùng liên tiếp trong vòng 15 giây
+  const sig = `${data.toEmail}|${data.subject}`;
+  if (sig === EmailState.lastSentSignature && Date.now() - EmailState.lastSentAtMs < 15000) {
+    emNotify("Thư giống hệt này vừa mới được gửi cách đây vài giây. Đợi 15 giây nếu bạn thật sự muốn gửi lại.", "info");
+    return;
+  }
+
+  EmailState.pendingSendData = data;
+  const tpl = getTemplateById(data.templateId);
+  const bodyEl = document.getElementById("em-confirm-send-body");
+  const rawCover = (document.getElementById("em-cover-url")?.value || "").trim();
+  const coverWarn = rawCover && EmailState.coverStatus === "invalid"
+    ? `<div style="color:#b45309;font-size:0.8rem;">⚠️ Link ảnh bìa đang lỗi nên thiệp sẽ gửi không kèm ảnh bìa.</div>` : "";
+  const locLine = tpl.group === "date"
+    ? `<div><strong>Địa điểm:</strong> ${emailEscape(data.location || "(chưa nhập)")}</div>`
+    : (data.trip ? `<div><strong>Chuyến đi:</strong> ${emailEscape(data.trip.name)}</div>` : "");
+
+  bodyEl.innerHTML = `
+    <div class="em-confirm-to">📩 Người nhận: ${emailEscape(data.toEmail)}</div>
+    <div><strong>Tiêu đề:</strong> ${emailEscape(data.subject)}</div>
+    <div><strong>Mẫu thiệp:</strong> ${emailEscape(tpl.name)}</div>
+    ${locLine}
+    ${coverWarn}
+  `;
+  emOpenModal("em-confirm-send-modal");
+}
+
+async function executeSendEmail() {
+  if (EmailState.isSending || !EmailState.pendingSendData) return;
+  const data = EmailState.pendingSendData;
+  const cfg = EmailState.config;
+  const htmlBody = buildEmailHtml(data, false);
+
+  const yesBtn = document.getElementById("em-confirm-send-yes");
   const sendBtn = document.getElementById("em-send-btn");
   EmailState.isSending = true;
-  sendBtn.disabled = true; sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi thiệp...`;
+  if (yesBtn) { yesBtn.disabled = true; yesBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi...`; }
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi...`; }
 
   try {
     const res = await fetch(cfg.scriptUrl, {
@@ -1923,13 +1964,20 @@ async function handleSendEmail(e) {
       tripName: data.trip ? data.trip.name : "", htmlBody,
       sentAt: firebase.firestore.FieldValue.serverTimestamp()
     });
+
+    EmailState.lastSentSignature = `${data.toEmail}|${data.subject}`;
+    EmailState.lastSentAtMs = Date.now();
+    EmailState.pendingSendData = null;
+    emCloseModal("em-confirm-send-modal");
+
     const qNote = typeof result.remainingQuota === "number" ? ` (Còn ${result.remainingQuota} thư hôm nay)` : "";
     emNotify(`Đã gửi thiệp thành công tới ${data.toEmail}! 💌${qNote}`, "success");
   } catch (err) {
     emNotify(err && err.message ? err.message : "Gửi thư thất bại, kiểm tra lại link Apps Script hoặc mã bí mật.", "error");
   } finally {
     EmailState.isSending = false;
-    sendBtn.disabled = false; sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Gửi thiệp ngay`;
+    if (yesBtn) { yesBtn.disabled = false; yesBtn.innerHTML = `<i class="fa-solid fa-check"></i> Xác nhận gửi thật`; }
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Gửi thiệp ngay`; }
   }
 }
 
@@ -1944,6 +1992,21 @@ function bindEmailEvents() {
   if (!composeForm || composeForm.dataset.bound) return;
   composeForm.dataset.bound = "1";
 
+  // KHÓA CỨNG: Tuyệt đối không cho form tự submit bằng phím Enter
+  composeForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  composeForm.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target && e.target.tagName === "INPUT") {
+      e.preventDefault();
+      updateEmailPreview();
+    }
+  });
+
+  // Chỉ mở hộp thoại xác nhận khi người dùng CHỦ ĐỘNG bấm nút Gửi thiệp ngay
+  document.getElementById("em-send-btn")?.addEventListener("click", requestSendConfirmation);
+
   document.getElementById("em-lock-host-btn")?.addEventListener("click", () => lockHostEmails(false));
   document.getElementById("em-change-passcode-btn")?.addEventListener("click", () => openHostGateModal("change"));
   document.getElementById("em-change-mainpass-btn")?.addEventListener("click", () => openMainPassModal());
@@ -1954,7 +2017,6 @@ function bindEmailEvents() {
     cfgForm.classList.toggle("hidden");
   });
   cfgForm?.addEventListener("submit", handleSaveEmailConfig);
-  composeForm.addEventListener("submit", handleSendEmail);
 
   document.querySelectorAll("[data-em-group]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1981,8 +2043,8 @@ function bindEmailEvents() {
       document.getElementById("em-to-name").value = "Hỉu Dìa";
     } else {
       document.getElementById("em-to-email").value = EmailState.config.chanxinEmail;
-      document.getElementById("em-from-name").value = "Hỉu Dìa";
-      document.getElementById("em-to-name").value = "Chân Xìn";
+      document.getElementById("em-from-name").value = "Chân Xìn";
+      document.getElementById("em-to-name").value = "Hỉu Dìa";
     }
     updateEmailPreview();
   });
@@ -1992,13 +2054,11 @@ function bindEmailEvents() {
     emNotify("Đã khôi phục nội dung mẫu gốc!", "info");
   });
 
-  // Nút mở Google Maps tìm nhanh quán để copy link ghim chính xác
   document.getElementById("em-find-maps-btn")?.addEventListener("click", () => {
     const q = (document.getElementById("em-date-location")?.value || "").trim() || "TP. Hồ Chí Minh";
     window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`, "_blank", "noopener,noreferrer");
   });
 
-  // Khi dán link ghim Google Maps: tự lọc link sạch + gợi ý tên quán nếu ô địa chỉ đang trống
   const mapsUrlInput = document.getElementById("em-date-maps-url");
   mapsUrlInput?.addEventListener("input", () => {
     const extracted = extractMapsUrl(mapsUrlInput.value);
@@ -2011,7 +2071,6 @@ function bindEmailEvents() {
     updateEmailPreview();
   });
 
-  // Kiểm tra ảnh bìa trực tiếp khi nhập / dán
   const coverInput = document.getElementById("em-cover-url");
   let coverDebounce = null;
   coverInput?.addEventListener("input", () => {
