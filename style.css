@@ -1628,3 +1628,212 @@ h1, h2, h3, .brand-title, .auth-title {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   CẢI TIẾN GIAI ĐOẠN 3: PHÂN BỔ THANH TOÁN & GỢI Ý DU LỊCH
+   ========================================================= */
+
+/* Phân bổ thanh toán trong thẻ xanh (Tab Chi phí) */
+.split-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.split-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.9rem;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.28);
+}
+
+.split-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.split-row span {
+  color: rgba(255, 255, 255, 0.95);
+  font-weight: 600;
+}
+
+.split-row small {
+  opacity: 0.85;
+  font-weight: 600;
+  display: inline-block;
+}
+
+.split-row strong {
+  font-family: 'Quicksand', sans-serif;
+  font-size: 1.08rem;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.split-footnote {
+  font-size: 0.75rem;
+  opacity: 0.85;
+  margin-top: 4px;
+}
+
+/* Chọn nhanh tỉnh thành & nhóm nút gợi ý */
+.dest-preset-select {
+  margin-bottom: 6px;
+  font-weight: 700;
+  color: var(--ocean-700) !important;
+  background: var(--ocean-50) !important;
+  border-color: var(--ocean-200) !important;
+}
+
+.timeline-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.places-bar-meta {
+  flex-wrap: wrap;
+}
+
+/* Modal Gợi ý lịch trình & địa điểm */
+.modal-lg {
+  max-width: 640px;
+}
+
+.suggest-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.suggest-quick-explore {
+  background: var(--ocean-50);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.explore-label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ocean-700);
+  margin-bottom: 8px;
+}
+
+.explore-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.explore-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--ocean-200);
+  color: var(--ocean-700);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.explore-chip:hover {
+  background: var(--ocean-500);
+  border-color: var(--ocean-500);
+  color: #fff;
+}
+
+.explore-chip.tiktok {
+  border-color: #cbd5e1;
+  color: #111827;
+}
+
+.explore-chip.tiktok:hover {
+  background: #111827;
+  border-color: #111827;
+  color: #fff;
+}
+
+.suggest-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-bottom: 14px;
+}
+
+.suggest-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: #fafdff;
+}
+
+.suggest-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.suggest-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.suggest-item-title {
+  font-family: 'Quicksand', sans-serif;
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--ocean-900);
+}
+
+.suggest-item-sub {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ocean-600);
+  margin-bottom: 3px;
+}
+
+.suggest-item-note {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.suggest-add-btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .suggest-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .suggest-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .suggest-add-btn {
+    width: 100%;
+  }
+}
