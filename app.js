@@ -1,11 +1,14 @@
 // =========================================================
-// CHUYỆN CỦA CHÂN XÌN VÀ HỈU DÌA - GIAI ĐOẠN 2
+// CHUYỆN CỦA CHÂN XÌN VÀ HỈU DÌA - CORE APP (app.js v2)
+// - Hỗ trợ ô Link ghim Google Maps (mapsUrl + trích tọa độ lat/lng & xóa tọa độ cũ khi sửa)
+// - Sắp xếp hoạt động chuẩn theo số phút thực (khớp trip-pro.js)
+// - Xóa chuyến đi tự dọn sạch expenses liên quan & đưa places về Danh sách muốn đi
 // =========================================================
 
 let auth = null;
 let db = null;
 
-// Trạng thái dùng chung (sẽ mở rộng ở Giai đoạn 3 & 4)
+// Trạng thái dùng chung cho toàn bộ các module
 const AppState = {
   user: null,
   trips: [],
@@ -21,7 +24,7 @@ const AppState = {
 };
 
 // =========================================================
-// 1. TIỆN ÍCH CHUNG (NGÀY THÁNG, AN TOÀN HTML, THÔNG BÁO)
+// 1. TIỆN ÍCH CHUNG (NGÀY THÁNG, MAPS, AN TOÀN HTML, THÔNG BÁO)
 // =========================================================
 
 function escapeHtml(str) {
@@ -73,6 +76,41 @@ function formatDateFullVN(str) {
   if (!d) return "";
   const weekdays = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
   return `${weekdays[d.getDay()]}, ${formatDateVN(str)}`;
+}
+
+function parseTimeToMins(raw) {
+  const m = String(raw || "").trim().match(/^(\d{1,2})\s*[:hH]\s*(\d{2})/);
+  if (!m) return 9999;
+  const hh = parseInt(m[1], 10);
+  const mm = parseInt(m[2], 10);
+  return isNaN(hh) || isNaN(mm) ? 9999 : hh * 60 + mm;
+}
+
+function extractMapsUrlSafe(raw) {
+  const s = String(raw || "").trim();
+  if (!s || /^(javascript|data|vbscript):/i.test(s)) return "";
+  const m = s.match(/https?:\/\/[^\s"'<>]+/i);
+  return m ? m[0].replace(/[),.;]+$/, "") : "";
+}
+
+function extractCoordsFromMaps(text) {
+  const s = String(text || "").trim();
+  if (!s) return null;
+  for (const re of [
+    /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+    /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/,
+    /^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/
+  ]) {
+    const m = s.match(re);
+    if (m) {
+      const lat = parseFloat(m[1]);
+      const lng = parseFloat(m[2]);
+      if (lat >= 8 && lat <= 24 && lng >= 102 && lng <= 110.5) {
+        return { lat, lng };
+      }
+    }
+  }
+  return null;
 }
 
 function getDateRange(startStr, endStr) {
@@ -287,7 +325,6 @@ function subscribeTrips() {
           ...doc.data()
         }));
 
-        // Giữ nguyên chuyến đang chọn hoặc tự chọn chuyến đầu tiên
         const stillExists = AppState.trips.some((t) => t.id === AppState.selectedTripId);
         if (!stillExists) {
           AppState.selectedTripId = AppState.trips.length > 0 ? AppState.trips[0].id : null;
@@ -331,11 +368,14 @@ function subscribeActivities(tripId) {
           id: doc.id,
           ...doc.data()
         }));
-        // Sắp xếp theo ngày rồi theo giờ bằng JS để không cần tạo Composite Index trên Firestore
         list.sort((a, b) => {
           const cmpDate = (a.date || "").localeCompare(b.date || "");
           if (cmpDate !== 0) return cmpDate;
-          return (a.startTime || "").localeCompare(b.startTime || "");
+          const diffTime = parseTimeToMins(a.startTime) - parseTimeToMins(b.startTime);
+          if (diffTime !== 0) return diffTime;
+          const ca = (a.createdAt && a.createdAt.seconds) || 0;
+          const cb = (b.createdAt && b.createdAt.seconds) || 0;
+          return ca - cb;
         });
         AppState.activities = list;
         renderTripDetail();
@@ -416,7 +456,6 @@ function renderTripDetail() {
   }
 
   const tripDays = getDateRange(trip.startDate, trip.endDate);
-  // Gộp thêm ngày của hoạt động nếu có hoạt động nằm ngoài khung ngày gốc
   const allDatesSet = new Set(tripDays);
   AppState.activities.forEach((act) => {
     if (act.date) allDatesSet.add(act.date);
@@ -431,7 +470,6 @@ function renderTripDetail() {
     ? `<div class="trip-note-box"><i class="fa-regular fa-note-sticky"></i> ${escapeHtml(trip.note)}</div>`
     : "";
 
-  // Tạo thanh chọn ngày
   const dayPillsHtml = [
     `<button class="day-pill ${AppState.selectedDayFilter === "ALL" ? "active" : ""}" data-day="ALL">Tất cả (${sortedDates.length} ngày)</button>`,
     ...sortedDates.map((dateStr, idx) => {
@@ -440,7 +478,6 @@ function renderTripDetail() {
     })
   ].join("");
 
-  // Lọc danh sách ngày sẽ hiển thị
   const datesToRender =
     AppState.selectedDayFilter === "ALL"
       ? sortedDates
@@ -457,12 +494,19 @@ function renderTripDetail() {
           : `<div class="timeline-list">
               ${dayActs
                 .map((act) => {
-                  const mapUrl = act.location
-                    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(act.location)}`
-                    : "";
-                  const locHtml = act.location
-                    ? `<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="activity-location">
-                        <i class="fa-solid fa-location-dot"></i> ${escapeHtml(act.location)}
+                  const exactMaps = extractMapsUrlSafe(act.mapsUrl);
+                  const hasCoords = typeof act.lat === "number" && typeof act.lng === "number";
+                  const mapUrl = exactMaps
+                    ? exactMaps
+                    : hasCoords
+                      ? `https://www.google.com/maps/search/?api=1&query=${act.lat.toFixed(6)},${act.lng.toFixed(6)}`
+                      : act.location
+                        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(act.location)}`
+                        : "";
+                  const locText = act.location || (mapUrl ? "Mở vị trí đã ghim trên Google Maps" : "");
+                  const locHtml = mapUrl
+                    ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="activity-location">
+                        <i class="fa-solid fa-location-dot"></i> ${escapeHtml(locText)}
                        </a>`
                     : "";
                   const actNoteHtml = act.note
@@ -560,7 +604,7 @@ function renderCalendar() {
   document.getElementById("cal-title").textContent = `Tháng ${month + 1} / ${year}`;
 
   const firstDayOfMonth = new Date(year, month, 1);
-  const startOffset = (firstDayOfMonth.getDay() + 6) % 7; // Thứ 2 = 0, Chủ nhật = 6
+  const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
   const startDate = new Date(year, month, 1 - startOffset);
   const todayStr = getTodayStr();
 
@@ -673,12 +717,39 @@ async function deleteTripWithActivities(tripId) {
     return;
   }
   try {
-    const actsSnap = await db.collection("trips").doc(tripId).collection("activities").get();
-    const batch = db.batch();
-    actsSnap.forEach((doc) => batch.delete(doc.ref));
-    batch.delete(db.collection("trips").doc(tripId));
-    await batch.commit();
-    showToast("Đã xóa chuyến đi.", "info");
+    const [actsSnap, expSnap, placesSnap] = await Promise.all([
+      db.collection("trips").doc(tripId).collection("activities").get(),
+      db.collection("expenses").where("tripId", "==", tripId).get(),
+      db.collection("places").where("tripId", "==", tripId).get()
+    ]);
+
+    const ops = [];
+    actsSnap.forEach((doc) => ops.push({ type: "delete", ref: doc.ref }));
+    expSnap.forEach((doc) => ops.push({ type: "delete", ref: doc.ref }));
+    placesSnap.forEach((doc) =>
+      ops.push({
+        type: "update",
+        ref: doc.ref,
+        data: { tripId: "", updatedAt: firebase.firestore.FieldValue.serverTimestamp() }
+      })
+    );
+    ops.push({ type: "delete", ref: db.collection("trips").doc(tripId) });
+
+    // Chia lô tối đa 400 thao tác để không chạm giới hạn 500 của Firestore batch
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = db.batch();
+      ops.slice(i, i + 400).forEach((op) => {
+        if (op.type === "delete") batch.delete(op.ref);
+        else batch.update(op.ref, op.data);
+      });
+      await batch.commit();
+    }
+
+    const movedPlaces = placesSnap.size;
+    const msg = movedPlaces > 0
+      ? `Đã xóa chuyến đi cùng khoản chi liên quan (${movedPlaces} địa điểm đã chuyển về Danh sách muốn đi).`
+      : "Đã xóa chuyến đi và toàn bộ lịch trình/chi phí liên quan.";
+    showToast(msg, "info");
   } catch (err) {
     showToast(translateFirebaseError(err), "error");
   }
@@ -700,6 +771,8 @@ function openActivityModal(activity = null, defaultDate = "") {
   document.getElementById("activity-time").value = activity ? activity.startTime || "08:00" : "08:00";
   document.getElementById("activity-title").value = activity ? activity.title || "" : "";
   document.getElementById("activity-location").value = activity ? activity.location || "" : "";
+  const mapsInput = document.getElementById("activity-maps-url");
+  if (mapsInput) mapsInput.value = activity ? activity.mapsUrl || "" : "";
   document.getElementById("activity-note").value = activity ? activity.note || "" : "";
   openModal("activity-modal");
 }
@@ -713,14 +786,28 @@ async function handleActivitySubmit(e) {
   }
 
   const id = document.getElementById("activity-id").value;
+  const location = document.getElementById("activity-location").value.trim();
+  const rawMaps = (document.getElementById("activity-maps-url")?.value || "").trim();
+  const mapsUrl = extractMapsUrlSafe(rawMaps);
+  const coords = extractCoordsFromMaps(rawMaps) || extractCoordsFromMaps(location);
+
   const payload = {
     date: document.getElementById("activity-date").value,
     startTime: document.getElementById("activity-time").value,
     title: document.getElementById("activity-title").value.trim(),
-    location: document.getElementById("activity-location").value.trim(),
+    location,
+    mapsUrl,
     note: document.getElementById("activity-note").value.trim(),
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
   };
+
+  if (coords) {
+    payload.lat = coords.lat;
+    payload.lng = coords.lng;
+  } else if (id) {
+    payload.lat = firebase.firestore.FieldValue.delete();
+    payload.lng = firebase.firestore.FieldValue.delete();
+  }
 
   const btn = document.getElementById("activity-submit-btn");
   btn.disabled = true;
@@ -790,7 +877,6 @@ function bindEvents() {
   window.addEventListener("offline", updateOnlineStatus);
   updateOnlineStatus();
 
-  // Đăng nhập & Ẩn/hiện mật khẩu
   document.getElementById("login-form").addEventListener("submit", handleLogin);
   document.getElementById("logout-btn").addEventListener("click", handleLogout);
   document.getElementById("toggle-password").addEventListener("click", () => {
@@ -805,35 +891,31 @@ function bindEvents() {
     }
   });
 
-  // Chuyển 4 tab chính
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.tab;
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
       document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
-      document.getElementById(`tab-${target}`).classList.add("active");
+      const targetPanel = document.getElementById(`tab-${target}`);
+      if (targetPanel) targetPanel.classList.add("active");
     });
   });
 
-  // Chuyển chế độ Timeline / Lịch
   document.querySelectorAll(".view-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchItineraryView(btn.dataset.view));
   });
 
-  // Thêm chuyến đi
   document.getElementById("add-trip-btn").addEventListener("click", () => openTripModal());
   document.getElementById("trip-form").addEventListener("submit", handleTripSubmit);
   document.getElementById("activity-form").addEventListener("submit", handleActivitySubmit);
 
-  // Chọn chuyến đi từ danh sách
   document.getElementById("trips-list").addEventListener("click", (e) => {
     const item = e.target.closest(".trip-item");
     if (!item) return;
     selectTrip(item.dataset.tripId, "ALL");
   });
 
-  // Sự kiện trong khung chi tiết chuyến đi (sửa/xóa chuyến, lọc ngày, thêm/sửa/xóa hoạt động)
   document.getElementById("trip-detail-area").addEventListener("click", (e) => {
     const trip = AppState.trips.find((t) => t.id === AppState.selectedTripId);
     if (!trip) return;
@@ -846,7 +928,7 @@ function bindEvents() {
     if (e.target.closest("#delete-current-trip-btn")) {
       openConfirmModal(
         "Xóa chuyến đi này?",
-        `Toàn bộ lịch trình của "${trip.name}" sẽ bị xóa vĩnh viễn.`,
+        `Toàn bộ lịch trình và khoản chi của "${trip.name}" sẽ bị xóa vĩnh viễn (các địa điểm đã lưu sẽ chuyển về Danh sách muốn đi).`,
         () => deleteTripWithActivities(trip.id)
       );
       return;
@@ -890,7 +972,6 @@ function bindEvents() {
     }
   });
 
-  // Điều khiển Lịch tháng
   document.getElementById("cal-prev").addEventListener("click", () => {
     AppState.calendarMonth--;
     if (AppState.calendarMonth < 0) {
@@ -929,12 +1010,10 @@ function bindEvents() {
     }
   });
 
-  // Đóng modal
   document.querySelectorAll("[data-close-modal]").forEach((el) => {
     el.addEventListener("click", () => closeModal(el.dataset.closeModal));
   });
 
-  // Xác nhận trong modal xóa
   document.getElementById("confirm-ok-btn").addEventListener("click", async () => {
     const action = AppState.pendingConfirmAction;
     AppState.pendingConfirmAction = null;
