@@ -1,9 +1,10 @@
 // =========================================================
-// CẢI TIẾN V3: GỢI Ý LỊCH TRÌNH THỰC TẾ & GIAO DIỆN OCEAN MỚI
+// CẢI TIẾN V4: GỢI Ý LỊCH TRÌNH THỰC TẾ & GIAO DIỆN OCEAN (suggestions.js v4)
 // - Tự đọc dữ liệu từ travel-data-1.js & travel-data-2.js
 // - Ngày 1: Đến nơi sáng sớm (từ TP.HCM), gửi đồ, Nhận phòng 14h, tối dạo phố
 // - Ngày giữa: Gói trọn ngày điểm lớn (VinWonders, Bà Nà...) + né đông cuối tuần
 // - Ngày cuối: Trả phòng 12h + chuyển đổi Về trưa (12h) / Về chiều (16h–17h)
+// - Đã gỡ bỏ nút "Homestay trên Maps" thừa ngay tại gốc & hoàn thiện Dark Mode
 // =========================================================
 
 const WEEKDAY_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
@@ -24,17 +25,17 @@ const SuggestState = {
   tripDays: [],
   selectedDayIndex: 0,
   departureTiming: "afternoon", // "noon" | "afternoon"
-  dayPlans: [] // [{ dayIndex, dateStr, dow, isWeekend, role, themeIdx, fullDayOptions }]
+  dayPlans: [] // [{ dayIndex, dateStr, dow, isWeekend, role, themeIdx }]
 };
 
 // =========================================================
-// 1. GIAO DIỆN OCEAN MỚI (TÍCH HỢP SẴN, KHÔNG LO CACHE CSS)
+// 1. GIAO DIỆN OCEAN + DARK MODE ĐẦY ĐỦ
 // =========================================================
 
 function injectSuggestStyles() {
-  if (document.getElementById("suggest-v3-styles")) return;
+  if (document.getElementById("suggest-v4-styles")) return;
   const style = document.createElement("style");
-  style.id = "suggest-v3-styles";
+  style.id = "suggest-v4-styles";
   style.textContent = `
     #suggest-modal .modal-box.modal-lg {
       max-width: 720px;
@@ -47,7 +48,6 @@ function injectSuggestStyles() {
       margin-bottom: 14px;
     }
 
-    /* Thanh chọn từng ngày (bo tròn, có màu Ngày thường / Cuối tuần) */
     #suggest-modal .sv3-day-tabs {
       display: flex;
       gap: 10px;
@@ -142,7 +142,6 @@ function injectSuggestStyles() {
       color: rgba(255, 255, 255, 0.92);
     }
 
-    /* Thẻ tóm tắt ngày đang chọn */
     #suggest-modal .sv3-day-hero {
       border-radius: 16px;
       padding: 14px 16px;
@@ -174,31 +173,11 @@ function injectSuggestStyles() {
       font-weight: 800;
     }
 
-    #suggest-modal .sv3-badge.weekday {
-      background: #dbeeff;
-      color: #0e5cad;
-    }
-
-    #suggest-modal .sv3-badge.weekend {
-      background: #fef0c7;
-      color: #b54708;
-    }
-
-    #suggest-modal .sv3-badge.role {
-      background: #ffffff;
-      color: #1d4ed8;
-      border: 1px solid #c7dfff;
-    }
-
-    #suggest-modal .sv3-badge.ticket {
-      background: #ffe4e6;
-      color: #be123c;
-    }
-
-    #suggest-modal .sv3-badge.chill {
-      background: #dcfce7;
-      color: #15803d;
-    }
+    #suggest-modal .sv3-badge.weekday { background: #dbeeff; color: #0e5cad; }
+    #suggest-modal .sv3-badge.weekend { background: #fef0c7; color: #b54708; }
+    #suggest-modal .sv3-badge.role { background: #ffffff; color: #1d4ed8; border: 1px solid #c7dfff; }
+    #suggest-modal .sv3-badge.ticket { background: #ffe4e6; color: #be123c; }
+    #suggest-modal .sv3-badge.chill { background: #dcfce7; color: #15803d; }
 
     #suggest-modal .sv3-hero-title {
       font-family: 'Quicksand', sans-serif;
@@ -224,7 +203,6 @@ function injectSuggestStyles() {
       flex-wrap: wrap;
     }
 
-    /* Cụm chọn chủ đề ngày giữa & chọn giờ về ngày cuối */
     #suggest-modal .sv3-switcher {
       display: inline-flex;
       align-items: center;
@@ -252,18 +230,13 @@ function injectSuggestStyles() {
       transition: all 0.18s ease;
     }
 
-    #suggest-modal .sv3-switch-btn:hover {
-      background: #eaf4ff;
-      color: #176fd0;
-    }
-
+    #suggest-modal .sv3-switch-btn:hover { background: #eaf4ff; color: #176fd0; }
     #suggest-modal .sv3-switch-btn.active {
       background: #2185ea;
       color: #ffffff;
       box-shadow: 0 2px 8px rgba(33, 133, 234, 0.25);
     }
 
-    /* Danh sách dòng thời gian (Timeline) */
     #suggest-modal .suggest-items-list {
       max-height: 44vh;
       overflow-y: auto;
@@ -322,15 +295,8 @@ function injectSuggestStyles() {
       box-shadow: 0 0 0 2px #9fd0ff;
     }
 
-    #suggest-modal .sv3-item.is-added {
-      background: #f5f9fd;
-      opacity: 0.78;
-    }
-
-    #suggest-modal .sv3-item-body {
-      flex: 1;
-      min-width: 0;
-    }
+    #suggest-modal .sv3-item.is-added { background: #f5f9fd; opacity: 0.78; }
+    #suggest-modal .sv3-item-body { flex: 1; min-width: 0; }
 
     #suggest-modal .sv3-item-meta {
       display: flex;
@@ -390,35 +356,40 @@ function injectSuggestStyles() {
       line-height: 1.45;
     }
 
-    #suggest-modal .sv3-add-btn {
-      flex-shrink: 0;
-      align-self: center;
+    #suggest-modal .sv3-add-btn { flex-shrink: 0; align-self: center; }
+
+    /* Dark Mode chi tiết cho các nhãn bên trong modal Gợi ý */
+    html.dark-mode #suggest-modal .sv3-day-tab.is-weekend:not(.active) {
+      background: #282319 !important;
+      border-color: #705525 !important;
+    }
+    html.dark-mode #suggest-modal .sv3-day-hero.weekend-hero {
+      background: #262118 !important;
+      border-color: #705525 !important;
+    }
+    html.dark-mode #suggest-modal .sv3-wk-chip,
+    html.dark-mode #suggest-modal .sv3-time-badge {
+      background: #14365c !important;
+      color: #7dd3fc !important;
+    }
+    html.dark-mode #suggest-modal .sv3-day-tab.is-weekend:not(.active) .sv3-wk-chip {
+      background: #423114 !important;
+      color: #fde68a !important;
+    }
+    html.dark-mode #suggest-modal .sv3-timeline::before {
+      background: linear-gradient(180deg, #3b82f6 0%, #1e3a5f 100%) !important;
+    }
+    html.dark-mode #suggest-modal .sv3-item::before {
+      border-color: #132238 !important;
+      box-shadow: 0 0 0 2px #1d4ed8 !important;
     }
 
     @media (max-width: 768px) {
-      #suggest-modal .modal-box.modal-lg {
-        padding: 16px;
-      }
-
-      #suggest-modal .sv3-item {
-        flex-direction: column;
-        align-items: stretch;
-      }
-
-      #suggest-modal .sv3-add-btn {
-        width: 100%;
-        align-self: stretch;
-      }
-
-      #suggest-modal .sv3-hero-footer {
-        flex-direction: column;
-        align-items: stretch;
-      }
-
-      #suggest-modal .sv3-switcher {
-        justify-content: center;
-        border-radius: 12px;
-      }
+      #suggest-modal .modal-box.modal-lg { padding: 16px; }
+      #suggest-modal .sv3-item { flex-direction: column; align-items: stretch; }
+      #suggest-modal .sv3-add-btn { width: 100%; align-self: stretch; }
+      #suggest-modal .sv3-hero-footer { flex-direction: column; align-items: stretch; }
+      #suggest-modal .sv3-switcher { justify-content: center; border-radius: 12px; }
     }
   `;
   document.head.appendChild(style);
@@ -497,17 +468,13 @@ function buildRealisticTripPlan(guide, tripDays) {
 
   const plans = tripDays.map((dateStr, idx) => {
     const d = safeParseDate(dateStr);
-    const dow = d.getDay(); // 0=CN, 6=T7
+    const dow = d.getDay();
     const isWeekend = dow === 0 || dow === 6;
 
     let role = "middle";
-    if (totalDays === 1) {
-      role = "single";
-    } else if (idx === 0) {
-      role = "arrival";
-    } else if (idx === totalDays - 1) {
-      role = "departure";
-    }
+    if (totalDays === 1) role = "single";
+    else if (idx === 0) role = "arrival";
+    else if (idx === totalDays - 1) role = "departure";
 
     return {
       dayIndex: idx,
@@ -519,10 +486,6 @@ function buildRealisticTripPlan(guide, tripDays) {
     };
   });
 
-  // Phân bổ chủ đề cho các ngày giữa (hoặc chuyến đi 1 ngày) sao cho:
-  // 1) Không trùng chủ đề giữa các ngày
-  // 2) Ngày thường (T2–T6) ưu tiên gói vé lớn / điểm hot (như VinWonders, Bà Nà)
-  // 3) Cuối tuần (T7, CN) ưu tiên gói thoáng / chill né đông
   const middlePlans = plans.filter((p) => p.role === "middle" || p.role === "single");
   const usedThemeIndices = new Set();
 
@@ -542,8 +505,6 @@ function buildRealisticTripPlan(guide, tripDays) {
     return score;
   }
 
-  // Xếp ưu tiên cho các ngày cuối tuần trước để chắc chắn lấy được gói né đông,
-  // sau đó xếp các ngày thường để lấy gói điểm lớn/vé cả ngày
   const orderedMiddle = [...middlePlans].sort((a, b) => {
     if (a.isWeekend !== b.isWeekend) return a.isWeekend ? -1 : 1;
     return a.dayIndex - b.dayIndex;
@@ -568,7 +529,6 @@ function buildRealisticTripPlan(guide, tripDays) {
       dayPlan.themeIdx = candidates[0].idx;
       usedThemeIndices.add(candidates[0].idx);
     } else {
-      // Nếu chuyến đi dài hơn số gói chủ đề có sẵn, cho phép chọn xoay vòng tự do
       dayPlan.themeIdx = dayPlan.dayIndex % fullDaysPool.length;
     }
   });
@@ -610,7 +570,6 @@ function getResolvedDayContent(guide, dayPlan) {
     };
   }
 
-  // Ngày giữa (hoặc chuyến đi 1 ngày)
   const fullDaysPool = guide.fullDays || [];
   const chosen = fullDaysPool[dayPlan.themeIdx] || fullDaysPool[0];
   if (!chosen) {
@@ -752,7 +711,6 @@ function injectSuggestModal() {
         </div>
       </div>
 
-      <!-- Khu vực chọn ngày & tóm tắt (chỉ hiện ở chế độ Lịch trình) -->
       <div id="suggest-day-section" class="hidden">
         <div id="suggest-day-tabs" class="sv3-day-tabs"></div>
         <div id="suggest-day-hero"></div>
@@ -786,7 +744,6 @@ function injectSuggestModal() {
     }
   });
 
-  // Chuyển tab Ngày 1 / Ngày 2 / Ngày 3...
   document.getElementById("suggest-day-tabs").addEventListener("click", (e) => {
     const tab = e.target.closest("[data-suggest-day-idx]");
     if (!tab) return;
@@ -794,7 +751,6 @@ function injectSuggestModal() {
     renderSuggestModalContent();
   });
 
-  // Sự kiện trong khung Hero (Đổi chủ đề ngày / Đổi giờ về 12h vs 16h–17h / Thêm cả ngày)
   document.getElementById("suggest-day-hero").addEventListener("click", (e) => {
     const depBtn = e.target.closest("[data-dep-timing]");
     if (depBtn) {
@@ -819,7 +775,6 @@ function injectSuggestModal() {
     }
   });
 
-  // Sự kiện thêm từng hoạt động / lưu từng thẻ địa điểm
   document.getElementById("suggest-items-list").addEventListener("click", (e) => {
     const addActBtn = e.target.closest("[data-add-item-idx]");
     if (addActBtn) {
@@ -976,7 +931,6 @@ function renderSuggestModalContent() {
 
   const mapsFoodUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("quán ăn ngon " + shortName)}`;
   const tiktokUrl = `https://www.tiktok.com/search?q=${encodeURIComponent("review ăn chơi " + shortName)}`;
-  const mapsStayUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("homestay đẹp " + shortName)}`;
 
   linksEl.innerHTML = `
     <a href="${mapsFoodUrl}" target="_blank" rel="noopener noreferrer" class="explore-chip">
@@ -984,9 +938,6 @@ function renderSuggestModalContent() {
     </a>
     <a href="${tiktokUrl}" target="_blank" rel="noopener noreferrer" class="explore-chip tiktok">
       <i class="fa-brands fa-tiktok"></i> Review trên TikTok
-    </a>
-    <a href="${mapsStayUrl}" target="_blank" rel="noopener noreferrer" class="explore-chip">
-      <i class="fa-solid fa-house-chimney"></i> Homestay trên Maps
     </a>
   `;
 
@@ -1040,7 +991,6 @@ function renderItineraryDaySuggest(guide) {
   const content = getResolvedDayContent(guide, currentDay);
   const unaddedCount = content.items.filter((it) => !isActivityAlreadyInTrip(it.title)).length;
 
-  // Xây dựng cụm nút chuyển đổi theo vai trò ngày
   let switcherHtml = "";
   if (currentDay.role === "departure") {
     const isNoon = SuggestState.departureTiming === "noon";
