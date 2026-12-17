@@ -1,16 +1,15 @@
 // =========================================================
-// TRỢ LÝ CHUYẾN ĐI THỰC CHIẾN V2 (trip-pro.js v2)
-// - Thẻ Dự báo Thời tiết tự động Open-Meteo (luôn hiện rõ, tự làm mới 30p, có nút làm mới)
-// - Tự thêm hoạt động riêng / phát sinh kèm Link ghim Google Maps chính xác (như Tab Gửi thư)
-// - Biến toàn bộ địa điểm trên Timeline thành link bấm thẳng sang Google Maps
-// - Xem trước & Vẽ lộ trình cả ngày trên Google Maps ĐÚNG THỨ TỰ GIỜ SỚM -> MUỘN
-//   (gom cả hoạt động gợi ý + hoạt động tự nhập + điểm xuất phát từ Homestay)
-// - Giữ nguyên: Checklist đồng bộ 2 người, Vé & Đặt chỗ, Dời giờ hàng loạt, Chế độ Tối 🌙
+// TRỢ LÝ CHUYẾN ĐI THỰC CHIẾN V3 (trip-pro.js v3)
+// - Đưa khung Thời tiết + 4 ngăn chức năng ra đúng vị trí rộng 100% dưới .trip-banner
+// - Sửa dứt điểm lỗi lồng thẻ <a> trong <a> trên Timeline (khớp chính xác theo act.id)
+// - Bỏ listener Firestore trùng (đọc thẳng AppState.activities của app.js)
+// - Gom nút Dark Mode gọn cạnh nút "Khóa lại" bên phải Header
+// - Phủ Dark Mode trọn bộ web (.tab-nav, style.css, suggestions, budget-planner, decorations, Chart.js)
 // =========================================================
 
 (() => {
   const DARK_STORAGE_KEY = "cx_hd_dark_mode";
-  const WEATHER_TTL_MS = 30 * 60 * 1000; // Tự động làm mới thời tiết sau mỗi 30 phút
+  const WEATHER_TTL_MS = 30 * 60 * 1000;
 
   const CITY_COORDS = [
     { kw: ["đà lạt", "da lat"], name: "Đà Lạt", lat: 11.9404, lng: 108.4583 },
@@ -70,11 +69,8 @@
   const ProState = {
     darkMode: false,
     openDrawer: "", // "" | "custom" | "tools" | "checklist" | "bookings"
-    currentTripId: "",
     selectedToolDate: "",
     returnToHomestay: true,
-    activities: [],
-    unsubActivities: null,
     weatherCache: {}
   };
 
@@ -91,22 +87,26 @@
 
   function getActiveTrip() {
     if (typeof AppState === "undefined" || !Array.isArray(AppState.trips) || AppState.trips.length === 0) return null;
-    if (AppState.selectedTripId) {
-      const hit = AppState.trips.find((t) => t.id === AppState.selectedTripId);
-      if (hit) return hit;
-    }
-    return AppState.trips[0];
+    if (!AppState.selectedTripId) return null;
+    return AppState.trips.find((t) => t.id === AppState.selectedTripId) || null;
+  }
+
+  function getActiveActivities() {
+    if (typeof AppState === "undefined" || !Array.isArray(AppState.activities)) return [];
+    return sortActivitiesChronologically(AppState.activities);
   }
 
   function getTripDates(trip) {
     if (!trip) return [];
-    if (typeof getDateRange === "function" && trip.startDate && trip.endDate) {
-      return getDateRange(trip.startDate, trip.endDate);
-    }
-    return [trip.startDate || new Date().toISOString().slice(0, 10)];
+    const base =
+      typeof getDateRange === "function" && trip.startDate && trip.endDate
+        ? getDateRange(trip.startDate, trip.endDate)
+        : [trip.startDate || new Date().toISOString().slice(0, 10)];
+    const set = new Set(base);
+    getActiveActivities().forEach((a) => { if (a.date) set.add(a.date); });
+    return Array.from(set).sort();
   }
 
-  // Chuyển chuỗi giờ ("7:30", "08:15", "14h30") thành số phút để sắp xếp CHÍNH XÁC sớm -> muộn
   function parseTimeToMinutes(raw) {
     const m = String(raw || "").trim().match(/^(\d{1,2})\s*[:hH]\s*(\d{2})/);
     if (!m) return 9999;
@@ -208,23 +208,41 @@
   }
 
   // =========================================================
-  // 1. CSS TRỢ LÝ CHUYẾN ĐI V2 + THẺ THỜI TIẾT + DARK MODE 🌙
+  // 1. CSS TRỢ LÝ CHUYẾN ĐI V3 + DARK MODE TOÀN BỘ WEB 🌙
   // =========================================================
 
   function injectProStyles() {
-    if (document.getElementById("trip-pro-v2-styles")) return;
+    if (document.getElementById("trip-pro-v3-styles")) return;
     const style = document.createElement("style");
-    style.id = "trip-pro-v2-styles";
+    style.id = "trip-pro-v3-styles";
     style.textContent = `
-      #tp-dark-btn {
-        border: 1.5px solid #cde5fd; background: rgba(255,255,255,0.92); color: #134a87;
-        border-radius: 999px; padding: 6px 12px; font-family: 'Nunito', sans-serif;
-        font-size: 0.8rem; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      .tp-header-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
       }
-      #tp-dark-btn:hover { background: #e8f4ff; border-color: #60a5fa; }
+
+      #tp-dark-btn {
+        border: 1px solid rgba(255, 255, 255, 0.38);
+        background: rgba(255, 255, 255, 0.2);
+        color: #ffffff;
+        border-radius: 999px;
+        padding: 7px 13px;
+        font-family: 'Quicksand', sans-serif;
+        font-size: 0.84rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: background-color 0.2s ease;
+      }
+      #tp-dark-btn:hover { background: rgba(255, 255, 255, 0.32); }
 
       #tp-companion-box {
-        margin: 12px 0 16px;
+        width: 100%;
+        margin: 0 0 16px;
         padding: 14px 16px;
         border-radius: 16px;
         background: linear-gradient(135deg, #f1f8ff 0%, #ffffff 100%);
@@ -235,7 +253,6 @@
         box-shadow: 0 4px 14px rgba(20, 98, 184, 0.06);
       }
 
-      /* Thẻ Thời tiết tự động nổi bật */
       .tp-weather-card {
         background: linear-gradient(135deg, #e7f4ff 0%, #f5faff 100%);
         border: 1px solid #bdddfd;
@@ -252,7 +269,7 @@
         justify-content: space-between;
         gap: 8px;
         flex-wrap: wrap;
-        font-size: 0.78rem;
+        font-size: 0.79rem;
         font-weight: 800;
         color: #104985;
       }
@@ -300,10 +317,8 @@
 
       .tp-w-chip-temp { font-size: 0.84rem; font-weight: 900; color: #176fd0; }
       .tp-w-chip-sub { font-size: 0.71rem; color: #56728f; font-weight: 700; }
+      .tp-w-note { font-size: 0.77rem; color: #4d6a88; font-weight: 700; line-height: 1.4; }
 
-      .tp-w-note { font-size: 0.76rem; color: #4d6a88; font-weight: 700; line-height: 1.4; }
-
-      /* Thanh 4 nút chức năng chính */
       .tp-pill-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
       .tp-tab-pill {
@@ -324,42 +339,20 @@
         gap: 10px;
       }
 
-      /* Form thêm hoạt động riêng + Link ghim Maps */
-      .tp-custom-form {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 9px;
-      }
-
+      .tp-custom-form { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
       .tp-custom-form .tp-span-2 { grid-column: 1 / -1; }
-
-      .tp-custom-form label {
-        display: block; font-size: 0.76rem; font-weight: 800; color: #244b75; margin-bottom: 4px;
-      }
+      .tp-custom-form label { display: block; font-size: 0.76rem; font-weight: 800; color: #244b75; margin-bottom: 4px; }
 
       .tp-custom-form input, .tp-custom-form select,
       .tp-inline-form input, .tp-inline-form select,
       .tp-book-form input, .tp-book-form select,
       .tp-tools-row select {
-        width: 100%;
-        padding: 8px 10px;
-        border-radius: 10px;
-        border: 1.5px solid #d2e6fa;
-        background: #ffffff;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.83rem;
-        color: #123458;
-        box-sizing: border-box;
+        width: 100%; padding: 8px 10px; border-radius: 10px; border: 1.5px solid #d2e6fa;
+        background: #ffffff; font-family: 'Nunito', sans-serif; font-size: 0.83rem; color: #123458; box-sizing: border-box;
       }
+      .tp-custom-form input:focus, .tp-custom-form select:focus { outline: none; border-color: #2185ea; }
 
-      .tp-custom-form input:focus, .tp-custom-form select:focus {
-        outline: none; border-color: #2185ea;
-      }
-
-      .tp-label-flex {
-        display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;
-      }
-
+      .tp-label-flex { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
       .tp-mini-link-btn {
         border: 1px solid #b5d9fc; background: #ffffff; color: #1460b3;
         border-radius: 999px; padding: 2px 9px; font-family: 'Nunito', sans-serif;
@@ -367,80 +360,37 @@
       }
       .tp-mini-link-btn:hover { background: #1d84ec; border-color: #1d84ec; color: #fff; }
 
-      .tp-pin-feedback {
-        margin-top: 5px; font-size: 0.74rem; font-weight: 800; display: inline-flex; align-items: center; gap: 5px;
-      }
+      .tp-pin-feedback { margin-top: 5px; font-size: 0.74rem; font-weight: 800; display: inline-flex; align-items: center; gap: 5px; }
       .tp-pin-feedback.exact { color: #15803d; }
       .tp-pin-feedback.info { color: #5b7591; }
 
-      /* Khung xem trước lộ trình theo thứ tự giờ sớm -> muộn */
       .tp-route-preview {
-        background: #ffffff;
-        border: 1px solid #d4e8fb;
-        border-radius: 12px;
-        padding: 10px 12px;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
+        background: #ffffff; border: 1px solid #d4e8fb; border-radius: 12px;
+        padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
       }
-
       .tp-route-step {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 6px 8px;
-        border-radius: 9px;
-        background: #f6faff;
-        border: 1px solid #e2effc;
-        font-size: 0.81rem;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 6px 8px; border-radius: 9px; background: #f6faff; border: 1px solid #e2effc; font-size: 0.81rem;
       }
-
-      .tp-route-step-left {
-        display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
-      }
-
+      .tp-route-step-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
       .tp-route-num {
-        width: 22px; height: 22px; border-radius: 50%;
-        background: #1d84ec; color: #fff; font-size: 0.72rem; font-weight: 800;
-        display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+        width: 22px; height: 22px; border-radius: 50%; background: #1d84ec; color: #fff;
+        font-size: 0.72rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
       }
       .tp-route-num.home { background: #10b981; }
-
-      .tp-route-time {
-        padding: 2px 7px; border-radius: 999px; background: #e0f2fe; color: #0369a1;
-        font-size: 0.73rem; font-weight: 800; white-space: nowrap;
-      }
-
-      .tp-route-name {
-        font-weight: 700; color: #0f2f54; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-
-      .tp-route-map-a {
-        font-size: 0.73rem; font-weight: 800; color: #176fd0; text-decoration: none; white-space: nowrap;
-      }
+      .tp-route-time { padding: 2px 7px; border-radius: 999px; background: #e0f2fe; color: #0369a1; font-size: 0.73rem; font-weight: 800; white-space: nowrap; }
+      .tp-route-name { font-weight: 700; color: #0f2f54; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tp-route-map-a { font-size: 0.73rem; font-weight: 800; color: #176fd0; text-decoration: none; white-space: nowrap; }
       .tp-route-map-a:hover { text-decoration: underline; }
 
-      /* Link Maps bấm thẳng ngay trên thẻ hoạt động trong Timeline */
-      .tp-act-map-link {
-        color: #176fd0 !important;
-        text-decoration: none !important;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
+      .activity-location.tp-act-map-link {
         border-bottom: 1px dashed rgba(23, 111, 208, 0.45);
       }
-      .tp-act-map-link:hover {
-        color: #0d4f9c !important;
-        border-bottom-color: #0d4f9c;
-      }
       .tp-pinned-tag {
-        display: inline-block; padding: 1px 6px; border-radius: 999px;
-        background: #dcfce7; color: #15803d; font-size: 0.68rem; font-weight: 800; margin-left: 4px;
+        display: inline-block; padding: 1px 7px; border-radius: 999px;
+        background: #dcfce7; color: #15803d; font-size: 0.69rem; font-weight: 800; margin-left: 6px; vertical-align: middle;
       }
 
-      /* Checklist, Booking & Tools */
       .tp-progress-wrap { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; font-weight: 800; color: #14569e; }
       .tp-progress-track { flex: 1; height: 8px; border-radius: 999px; background: #dcebfa; overflow: hidden; }
       .tp-progress-fill { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); border-radius: 999px; transition: width 0.25s ease; }
@@ -466,28 +416,220 @@
       .tp-tools-row select { width: auto; min-width: 170px; }
 
       @media (max-width: 768px) {
-        .tabs-nav, .tab-bar, nav.tabs { gap: 2px !important; padding-left: 4px !important; padding-right: 4px !important; }
-        .tab-btn { padding-left: 6px !important; padding-right: 6px !important; font-size: 0.74rem !important; }
+        .tp-header-right { gap: 6px; }
+        #tp-dark-btn { padding: 6px 10px; font-size: 0.78rem; }
         .tp-custom-form, .tp-inline-form, .tp-book-form { grid-template-columns: 1fr; }
       }
 
-      /* DARK MODE 🌙 */
+      /* ========================================================
+         DARK MODE TOÀN BỘ WEB 🌙 (KHỚP ĐÚNG CLASS THẬT CỦA index.html)
+         ======================================================== */
       html.dark-mode body { background: #0b1628 !important; color: #e2eeff !important; }
-      html.dark-mode header, html.dark-mode .app-header, html.dark-mode .topbar, html.dark-mode .tabs-nav, html.dark-mode .tab-bar { background: rgba(15,29,51,0.96) !important; border-color: #20375a !important; }
-      html.dark-mode .card, html.dark-mode .modal-box, html.dark-mode .disc-card, html.dark-mode .disc-day-block, html.dark-mode .sr-box, html.dark-mode .sr-item-card, html.dark-mode .em-history-item, html.dark-mode .alb-media-tile, html.dark-mode .tp-chk-row, html.dark-mode .tp-book-card, html.dark-mode .tp-w-chip, html.dark-mode .tp-route-preview, html.dark-mode .decor-popover { background: #132238 !important; border-color: #243b5e !important; color: #e2eeff !important; }
-      html.dark-mode #tp-companion-box, html.dark-mode .tp-weather-card, html.dark-mode .tp-route-step, html.dark-mode .disc-filter-panel, html.dark-mode .disc-kpi-card, html.dark-mode .disc-sub-card, html.dark-mode .disc-summary-bar, html.dark-mode .disc-day-title, html.dark-mode .sr-homestay-box, html.dark-mode .em-sub-box, html.dark-mode .em-theme-bar, html.dark-mode .em-preview-meta, html.dark-mode .alb-folder-bar, html.dark-mode .ym-now { background: #182b47 !important; border-color: #29466e !important; color: #dbeafe !important; }
-      html.dark-mode h1, html.dark-mode h2, html.dark-mode h3, html.dark-mode h4, html.dark-mode .tp-w-chip-top, html.dark-mode .tp-route-name, html.dark-mode .tp-book-title, html.dark-mode .tp-chk-left, html.dark-mode .disc-card-title, html.dark-mode .disc-step-title { color: #f0f7ff !important; }
-      html.dark-mode p, html.dark-mode label, html.dark-mode .tp-w-note, html.dark-mode .tp-w-chip-sub, html.dark-mode .tp-book-sub, html.dark-mode .disc-card-desc { color: #a6bdd6 !important; }
-      html.dark-mode input, html.dark-mode select, html.dark-mode textarea { background: #0e1b30 !important; border-color: #2a456b !important; color: #f0f7ff !important; }
-      html.dark-mode .btn-soft, html.dark-mode .tp-tab-pill:not(.active), html.dark-mode .tp-w-refresh, html.dark-mode .tp-mini-link-btn, html.dark-mode .decor-pill-btn:not(.is-playing), html.dark-mode #tp-dark-btn { background: #1b3152 !important; border-color: #2e4d78 !important; color: #dbeafe !important; }
-      html.dark-mode .tp-act-map-link, html.dark-mode .tp-route-map-a { color: #7dd3fc !important; }
+      html.dark-mode .center-screen { background: radial-gradient(circle at top right, #162b4a 0%, #0b1628 65%) !important; }
+      html.dark-mode .app-header { background: linear-gradient(135deg, #0f294d 0%, #174075 100%) !important; box-shadow: 0 4px 18px rgba(0,0,0,0.35) !important; }
+      html.dark-mode .tab-nav { background: rgba(15, 29, 51, 0.97) !important; border-color: #20375a !important; }
+      html.dark-mode .tab-btn:not(.active) { color: #94b2d4 !important; }
+      html.dark-mode .tab-btn:hover { background: #1a3052 !important; color: #dbeafe !important; }
+      html.dark-mode .tab-btn.active { background: #1e4273 !important; color: #7dd3fc !important; }
+
+      html.dark-mode .card,
+      html.dark-mode .auth-card,
+      html.dark-mode .trips-sidebar,
+      html.dark-mode .activity-card,
+      html.dark-mode .view-switcher,
+      html.dark-mode .modal-box,
+      html.dark-mode .toast,
+      html.dark-mode .disc-card,
+      html.dark-mode .disc-day-block,
+      html.dark-mode .sr-item-card,
+      html.dark-mode .em-history-item,
+      html.dark-mode .tp-chk-row,
+      html.dark-mode .tp-book-card,
+      html.dark-mode .tp-w-chip,
+      html.dark-mode .tp-route-preview,
+      html.dark-mode .decor-popover,
+      html.dark-mode .decor-speech,
+      html.dark-mode .bp-section,
+      html.dark-mode .bp-updated-pill,
+      html.dark-mode .bp-food-ref-item,
+      html.dark-mode #suggest-modal .sv3-item {
+        background: #132238 !important;
+        border-color: #243b5e !important;
+        color: #e2eeff !important;
+      }
+
+      html.dark-mode #tp-companion-box,
+      html.dark-mode .tp-weather-card,
+      html.dark-mode .tp-route-step,
+      html.dark-mode .trip-banner,
+      html.dark-mode .trip-item,
+      html.dark-mode .trip-note-box,
+      html.dark-mode .cal-cell,
+      html.dark-mode .place-review-box,
+      html.dark-mode .suggest-quick-explore,
+      html.dark-mode .suggest-item,
+      html.dark-mode .disc-filter-panel,
+      html.dark-mode .disc-kpi-card,
+      html.dark-mode .disc-sub-card,
+      html.dark-mode .disc-summary-bar,
+      html.dark-mode .disc-day-title,
+      html.dark-mode .em-sub-box,
+      html.dark-mode .em-theme-bar,
+      html.dark-mode .em-preview-meta,
+      html.dark-mode .em-group-tabs,
+      html.dark-mode .em-tpl-card,
+      html.dark-mode .em-confirm-summary,
+      html.dark-mode .ym-now,
+      html.dark-mode .ym-item,
+      html.dark-mode .bp-origin-banner,
+      html.dark-mode .bp-top-controls,
+      html.dark-mode .bp-opt-card,
+      html.dark-mode .bp-rental-bar,
+      html.dark-mode #suggest-modal .sv3-day-tab:not(.active),
+      html.dark-mode #suggest-modal .sv3-day-hero,
+      html.dark-mode #suggest-modal .sv3-switcher {
+        background: #182b47 !important;
+        border-color: #29466e !important;
+        color: #dbeafe !important;
+      }
+
+      html.dark-mode .trip-item.active,
+      html.dark-mode .cal-cell.today,
+      html.dark-mode .bp-opt-card.selected,
+      html.dark-mode .em-tpl-card.active,
+      html.dark-mode .ym-item.active {
+        background: #1d3a63 !important;
+        border-color: #60a5fa !important;
+      }
+
+      html.dark-mode .cal-cell.other-month,
+      html.dark-mode .suggest-item.is-added,
+      html.dark-mode #suggest-modal .sv3-item.is-added {
+        background: #0f1c30 !important;
+        opacity: 0.65;
+      }
+
+      html.dark-mode .bp-opt-pickup {
+        background: #132845 !important;
+        color: #93c5fd !important;
+      }
+      html.dark-mode .bp-advice-box {
+        background: #2b2314 !important;
+        border-color: #78531b !important;
+        color: #fde68a !important;
+      }
+      html.dark-mode .bp-advice-box.is-danger {
+        background: #2f161c !important;
+        border-color: #7f2936 !important;
+        color: #fecaca !important;
+      }
+      html.dark-mode .bp-fix-btn {
+        background: #132238 !important;
+        color: inherit !important;
+      }
+      html.dark-mode .disc-tips-box {
+        background: #2b2314 !important;
+        border-color: #78531b !important;
+        color: #fde68a !important;
+      }
+
+      html.dark-mode h1, html.dark-mode h2, html.dark-mode h3, html.dark-mode h4,
+      html.dark-mode .trip-item-title, html.dark-mode .activity-title, html.dark-mode .day-group-title,
+      html.dark-mode .cal-title, html.dark-mode .cal-day-num,
+      html.dark-mode .stat-card:not(.stat-highlight) .stat-value,
+      html.dark-mode .expense-name, html.dark-mode .place-name,
+      html.dark-mode .tp-w-chip-top, html.dark-mode .tp-w-head, html.dark-mode .tp-route-name,
+      html.dark-mode .tp-book-title, html.dark-mode .tp-chk-left,
+      html.dark-mode .disc-card-title, html.dark-mode .disc-step-title, html.dark-mode .disc-kpi-val,
+      html.dark-mode .disc-sub-head, html.dark-mode .disc-budget-row strong,
+      html.dark-mode .bp-opt-title, html.dark-mode .bp-rental-toggle, html.dark-mode .bp-food-ref-item strong,
+      html.dark-mode .bp-food-ref-title, html.dark-mode .bp-origin-banner strong,
+      html.dark-mode #suggest-modal .sv3-hero-title, html.dark-mode #suggest-modal .sv3-item-title,
+      html.dark-mode .suggest-item-title, html.dark-mode .em-tpl-name, html.dark-mode .em-status-title,
+      html.dark-mode .em-panel-title, html.dark-mode .em-history-subject,
+      html.dark-mode .ym-now-title, html.dark-mode .ym-item-title, html.dark-mode .decor-opt-btn:not(.active) {
+        color: #f0f7ff !important;
+      }
+
+      html.dark-mode p, html.dark-mode label, html.dark-mode .trip-meta, html.dark-mode .trip-banner-info,
+      html.dark-mode .activity-note, html.dark-mode .stat-card:not(.stat-highlight) .stat-label,
+      html.dark-mode .stat-card:not(.stat-highlight) .stat-sub, html.dark-mode .expense-meta-line,
+      html.dark-mode .expense-note, html.dark-mode .expenses-hint, html.dark-mode .calendar-hint,
+      html.dark-mode .place-note, html.dark-mode .tp-w-note, html.dark-mode .tp-w-chip-sub,
+      html.dark-mode .tp-w-meta, html.dark-mode .tp-book-sub, html.dark-mode .disc-card-desc,
+      html.dark-mode .disc-summary-text, html.dark-mode .disc-budget-row, html.dark-mode .disc-chk-item,
+      html.dark-mode .bp-opt-meta, html.dark-mode .bp-sec-sub,
+      html.dark-mode #suggest-modal .sv3-hero-desc, html.dark-mode #suggest-modal .sv3-item-note,
+      html.dark-mode #suggest-modal .sv3-tab-role, html.dark-mode .suggest-item-note,
+      html.dark-mode .em-tpl-desc, html.dark-mode .em-status-sub, html.dark-mode .em-history-sub,
+      html.dark-mode .ym-note {
+        color: #a6bdd6 !important;
+      }
+
+      html.dark-mode input, html.dark-mode select, html.dark-mode textarea,
+      html.dark-mode .filter-select, html.dark-mode .inline-price-input, html.dark-mode .bp-push-select {
+        background: #0e1b30 !important;
+        border-color: #2a456b !important;
+        color: #f0f7ff !important;
+      }
+
+      html.dark-mode .btn-soft,
+      html.dark-mode .day-pill:not(.active),
+      html.dark-mode .view-btn:not(.active),
+      html.dark-mode .explore-chip,
+      html.dark-mode .bp-chip:not(.active),
+      html.dark-mode .disc-cat-chip:not(.active),
+      html.dark-mode .disc-card-btn:not(.primary),
+      html.dark-mode .em-group-btn:not(.active),
+      html.dark-mode .em-theme-pill:not(.active),
+      html.dark-mode .em-mini-action,
+      html.dark-mode .em-chip-btn,
+      html.dark-mode .em-album-pick-btn,
+      html.dark-mode #suggest-modal .sv3-switch-btn:not(.active),
+      html.dark-mode #suggest-modal .sv3-badge.role,
+      html.dark-mode .tp-tab-pill:not(.active),
+      html.dark-mode .tp-w-refresh,
+      html.dark-mode .tp-mini-link-btn,
+      html.dark-mode .tp-preset-btn,
+      html.dark-mode .ym-btn:not(.play-main):not(.is-on),
+      html.dark-mode .decor-pill-btn:not(.is-playing),
+      html.dark-mode .place-cat-pill,
+      html.dark-mode .place-tool-btn {
+        background: #1b3152 !important;
+        border-color: #2e4d78 !important;
+        color: #dbeafe !important;
+      }
+
+      html.dark-mode .activity-location,
+      html.dark-mode .tp-route-map-a,
+      html.dark-mode .disc-step-loc,
+      html.dark-mode .place-contact-link,
+      html.dark-mode .place-price,
+      html.dark-mode .stat-value.text-ocean,
+      html.dark-mode .bp-opt-price,
+      html.dark-mode .bp-food-ref-price,
+      html.dark-mode #suggest-modal .sv3-item-loc {
+        color: #7dd3fc !important;
+      }
+
+      html.dark-mode .timeline-list::before { background: #29466e !important; }
+      html.dark-mode .icon-btn:hover { background: #1e3557 !important; color: #7dd3fc !important; }
     `;
     document.head.appendChild(style);
   }
 
   // =========================================================
-  // 2. DARK MODE 🌙
+  // 2. DARK MODE 🌙 (ĐỒNG BỘ CẢ BIỂU ĐỒ CHART.JS)
   // =========================================================
+
+  function syncChartDarkColors() {
+    if (typeof Chart === "undefined") return;
+    Chart.defaults.color = ProState.darkMode ? "#cbd5e1" : "#5a7493";
+    Chart.defaults.borderColor = ProState.darkMode ? "rgba(148, 163, 184, 0.16)" : "rgba(24, 50, 82, 0.08)";
+    if (typeof BudgetState !== "undefined" && BudgetState.chartInstance && typeof renderBudgetView === "function") {
+      try { renderBudgetView(); } catch (e) {}
+    }
+  }
 
   function applyDarkMode(enabled, save = true) {
     ProState.darkMode = Boolean(enabled);
@@ -496,9 +638,10 @@
     const btn = document.getElementById("tp-dark-btn");
     if (btn) {
       btn.innerHTML = ProState.darkMode
-        ? `<i class="fa-solid fa-sun" style="color:#fbbf24;"></i> Sáng`
-        : `<i class="fa-solid fa-moon"></i> Tối`;
+        ? `<i class="fa-solid fa-sun" style="color:#fde047;"></i><span>Sáng</span>`
+        : `<i class="fa-solid fa-moon"></i><span>Tối</span>`;
     }
+    syncChartDarkColors();
   }
 
   function mountDarkModeToggle() {
@@ -509,16 +652,19 @@
     btn.title = "Chuyển giao diện Sáng / Tối";
     btn.addEventListener("click", () => applyDarkMode(!ProState.darkMode, true));
 
-    const headerActions =
-      document.querySelector(".header-actions") ||
-      document.querySelector(".topbar-actions") ||
-      document.querySelector("#logout-btn")?.parentNode ||
-      document.querySelector("header");
-
-    if (headerActions) {
-      const logoutBtn = document.getElementById("logout-btn");
-      if (logoutBtn && logoutBtn.parentNode === headerActions) headerActions.insertBefore(btn, logoutBtn);
-      else headerActions.appendChild(btn);
+    const logoutBtn = document.getElementById("logout-btn");
+    if (logoutBtn && logoutBtn.parentNode) {
+      let rightGroup = document.getElementById("tp-header-right");
+      if (!rightGroup) {
+        rightGroup = document.createElement("div");
+        rightGroup.id = "tp-header-right";
+        rightGroup.className = "tp-header-right";
+        logoutBtn.parentNode.insertBefore(rightGroup, logoutBtn);
+        rightGroup.appendChild(btn);
+        rightGroup.appendChild(logoutBtn);
+      } else {
+        rightGroup.insertBefore(btn, logoutBtn);
+      }
     }
 
     let saved = false;
@@ -527,7 +673,7 @@
   }
 
   // =========================================================
-  // 3. THỜI TIẾT TỰ ĐỘNG OPEN-METEO (LUÔN HIỆN RÕ & TỰ CẬP NHẬT 30P)
+  // 3. THỜI TIẾT TỰ ĐỘNG OPEN-METEO
   // =========================================================
 
   function weatherCodeInfo(code) {
@@ -585,8 +731,6 @@
     const tripDates = getTripDates(trip);
     const matchedTripDates = tripDates.filter((d) => daily.time.includes(d));
     const isExactTripForecast = matchedTripDates.length > 0;
-
-    // Nếu ngày đi trong vòng 16 ngày -> hiện đúng ngày đi; nếu còn xa hơn -> hiện 5 ngày hiện tại tại điểm đến
     const datesToRender = isExactTripForecast ? matchedTripDates : daily.time.slice(0, 5);
 
     const startP = (trip.startDate || "").split("-").map(Number);
@@ -616,16 +760,19 @@
       `;
     }).join("");
 
-    const headText = isExactTripForecast
-      ? `🌤️ Dự báo thời tiết ${esc(loc.name)} đúng ngày đi`
-      : `🌤️ Thời tiết hiện tại ở ${esc(loc.name)} (còn ${diffDays} ngày nữa đi — tự chuyển sang dự báo đúng ngày khi còn ≤ 15 ngày)`;
+    let headText = `🌤️ Dự báo thời tiết ${esc(loc.name)} đúng ngày đi`;
+    if (!isExactTripForecast) {
+      headText = diffDays > 0
+        ? `🌤️ Thời tiết hiện tại ở ${esc(loc.name)} (còn ${diffDays} ngày nữa đi — tự chuyển đúng ngày khi còn ≤ 15 ngày)`
+        : `🌤️ Thời tiết hiện tại ở ${esc(loc.name)} (5 ngày tới)`;
+    }
 
     host.innerHTML = `
       <div class="tp-weather-card">
         <div class="tp-w-head">
           <span>${headText}</span>
           <span class="tp-w-meta">
-            <span>Open-Meteo · Cập nhật ${timeLabel}</span>
+            <span>Open-Meteo · ${timeLabel}</span>
             <button type="button" class="tp-w-refresh" id="tp-w-refresh-btn" title="Tải lại dữ liệu thời tiết mới nhất">🔄 Làm mới</button>
           </span>
         </div>
@@ -635,75 +782,45 @@
   }
 
   // =========================================================
-  // 4. ĐỒNG BỘ HOẠT ĐỘNG THỜI GIAN THỰC & GẮN LINK MAPS LÊN TIMELINE
+  // 4. CẬP NHẬT LINK MAPS TRỰC TIẾP TRÊN TIMELINE (KHÔNG LỒNG <a>)
   // =========================================================
 
-  function subscribeActiveTripActivities(tripId) {
-    if (!tripId || typeof db === "undefined" || !db) return;
-    if (ProState.currentTripId === tripId && ProState.unsubActivities) return;
-
-    if (ProState.unsubActivities) {
-      ProState.unsubActivities();
-      ProState.unsubActivities = null;
-    }
-
-    ProState.currentTripId = tripId;
-    ProState.activities = [];
-
-    ProState.unsubActivities = db
-      .collection("trips")
-      .doc(tripId)
-      .collection("activities")
-      .onSnapshot(
-        (snap) => {
-          ProState.activities = sortActivitiesChronologically(
-            snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-          );
-          if (ProState.openDrawer === "tools") renderCompanionBox();
-          setTimeout(enhanceTimelineMapsLinks, 60);
-        },
-        () => {}
-      );
-  }
-
-  // Biến địa điểm trên toàn bộ thẻ hoạt động ở Tab Lịch trình thành link mở thẳng Google Maps
   function enhanceTimelineMapsLinks() {
     const trip = getActiveTrip();
-    const tab = document.getElementById("tab-itinerary");
-    if (!trip || !tab) return;
+    const area = document.getElementById("trip-detail-area");
+    if (!trip || !area) return;
 
-    const actByTimeTitle = new Map();
-    const actByLoc = new Map();
-    ProState.activities.forEach((a) => {
-      const k1 = `${String(a.startTime || "").trim()}|${String(a.title || "").trim().toLowerCase()}`;
-      actByTimeTitle.set(k1, a);
-      if (a.location) actByLoc.set(String(a.location).trim().toLowerCase(), a);
-    });
+    const acts = getActiveActivities();
+    const actById = new Map(acts.map((a) => [a.id, a]));
 
-    const locNodes = tab.querySelectorAll(".activity-location, .act-location, .timeline-location, [class*='location']");
-    locNodes.forEach((el) => {
-      if (el.closest("#tp-companion-box, .modal, form")) return;
-      if (el.querySelector("a.tp-act-map-link")) return;
+    area.querySelectorAll(".activity-card").forEach((card) => {
+      const locEl = card.querySelector("a.activity-location");
+      if (!locEl || locEl.dataset.tpEnhanced === "1") return;
 
-      const rawText = (el.textContent || "").trim();
-      if (!rawText || rawText.length < 2) return;
+      const editBtn = card.querySelector("[data-edit-act]");
+      const act = editBtn ? actById.get(editBtn.dataset.editAct) : null;
+      const rawText = (locEl.textContent || "").trim();
+      if (!rawText) return;
 
-      // Tìm hoạt động tương ứng trong Firestore để lấy mapsUrl chính xác nếu có
-      let matched = null;
-      const card = el.closest(".activity-card, .timeline-item, .act-item, .card, li");
-      if (card) {
-        const timeText = (card.querySelector(".activity-time, .time-badge, .act-time, [class*='time']")?.textContent || "").trim();
-        const titleText = (card.querySelector(".activity-title, .act-title, h4, h5, strong")?.textContent || "").trim().toLowerCase();
-        if (timeText && titleText) matched = actByTimeTitle.get(`${timeText}|${titleText}`) || null;
-      }
-      if (!matched) matched = actByLoc.get(rawText.toLowerCase()) || null;
-
-      const href = matched
-        ? getActivityDirectMapsHref(matched, trip)
+      const href = act
+        ? getActivityDirectMapsHref(act, trip)
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ensureDestinationInAddress(rawText, trip))}`;
-      const isPinned = Boolean(matched && (extractUrlClean(matched.mapsUrl) || typeof matched.lat === "number"));
+      const isPinned = Boolean(act && (extractUrlClean(act.mapsUrl) || typeof act.lat === "number"));
 
-      el.innerHTML = `<a class="tp-act-map-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="Nhấn để mở đúng địa điểm này trên Google Maps"><i class="fa-solid fa-location-dot"></i> ${esc(rawText)} ↗</a>${isPinned ? `<span class="tp-pinned-tag">🎯 Đã ghim</span>` : ""}`;
+      locEl.href = href;
+      locEl.title = "Nhấn để mở đúng địa điểm này trên Google Maps";
+      locEl.classList.add("tp-act-map-link");
+      locEl.dataset.tpEnhanced = "1";
+      if (!locEl.textContent.includes("↗")) {
+        locEl.insertAdjacentText("beforeend", " ↗");
+      }
+
+      if (isPinned && !(locEl.nextElementSibling && locEl.nextElementSibling.classList.contains("tp-pinned-tag"))) {
+        const tag = document.createElement("span");
+        tag.className = "tp-pinned-tag";
+        tag.textContent = "🎯 Đã ghim";
+        locEl.insertAdjacentElement("afterend", tag);
+      }
     });
   }
 
@@ -712,9 +829,7 @@
   // =========================================================
 
   function getSortedDayActivities(dateVal) {
-    return sortActivitiesChronologically(
-      ProState.activities.filter((a) => String(a.date || "") === String(dateVal || ""))
-    );
+    return getActiveActivities().filter((a) => String(a.date || "") === String(dateVal || ""));
   }
 
   function buildDayRouteMapsUrl(trip, dateVal) {
@@ -724,7 +839,6 @@
     const home = getHomestayOrigin(trip);
     const hasHome = Boolean(home.param);
 
-    // Google Maps Directions hỗ trợ tối đa 9 waypoints trung gian
     const maxStops = hasHome && ProState.returnToHomestay ? 9 : 10;
     const overflow = dayActs.length > maxStops;
     const used = dayActs.slice(0, maxStops);
@@ -798,28 +912,28 @@
   }
 
   // =========================================================
-  // 6. DỰNG KHỐI TRỢ LÝ CHUYẾN ĐI (THỜI TIẾT + 4 NGĂN CHỨC NĂNG)
+  // 6. DỰNG KHỐI TRỢ LÝ CHUYẾN ĐI (ĐẶT ĐÚNG NGAY DƯỚI .trip-banner)
   // =========================================================
 
   function renderCompanionBox() {
     const trip = getActiveTrip();
-    const anchor =
-      document.getElementById("open-smart-route-btn") ||
-      document.getElementById("open-itinerary-planner-btn") ||
-      document.getElementById("add-activity-btn");
+    const detailArea = document.getElementById("trip-detail-area");
+    const banner = detailArea ? detailArea.querySelector(".trip-banner") : null;
 
-    if (!trip || !anchor) {
+    if (!trip || !detailArea || !banner) {
       document.getElementById("tp-companion-box")?.remove();
       return;
     }
 
-    subscribeActiveTripActivities(trip.id);
-
     const dates = getTripDates(trip);
     if (!ProState.selectedToolDate || !dates.includes(ProState.selectedToolDate)) {
-      ProState.selectedToolDate = dates[0];
+      ProState.selectedToolDate =
+        typeof AppState !== "undefined" && AppState.selectedDayFilter && dates.includes(AppState.selectedDayFilter)
+          ? AppState.selectedDayFilter
+          : dates[0];
     }
 
+    const allActs = getActiveActivities();
     const checklist = Array.isArray(trip.tripChecklist) ? trip.tripChecklist : [];
     const bookings = Array.isArray(trip.tripBookings) ? trip.tripBookings : [];
     const doneCount = checklist.filter((c) => c.done).length;
@@ -829,8 +943,7 @@
     if (!box) {
       box = document.createElement("div");
       box.id = "tp-companion-box";
-      const toolbar = anchor.closest(".trip-detail-actions, .detail-actions, .section-header, .card-actions") || anchor.parentNode;
-      if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(box, toolbar.nextSibling);
+      detailArea.insertBefore(box, banner.nextSibling);
     }
 
     const dayOpts = dates
@@ -839,7 +952,6 @@
 
     let drawerHtml = "";
 
-    // NGĂN 1: TỰ THÊM HOẠT ĐỘNG RIÊNG / PHÁT SINH (CÓ GHIM GOOGLE MAPS)
     if (ProState.openDrawer === "custom") {
       drawerHtml = `
         <div class="tp-drawer">
@@ -890,9 +1002,7 @@
           </form>
         </div>
       `;
-    }
-    // NGĂN 2: XEM TRƯỚC & VẼ LỘ TRÌNH CẢ NGÀY THEO THỨ TỰ GIỜ SỚM -> MUỘN
-    else if (ProState.openDrawer === "tools") {
+    } else if (ProState.openDrawer === "tools") {
       const dayActs = getSortedDayActivities(ProState.selectedToolDate);
       const home = getHomestayOrigin(trip);
       const routeInfo = buildDayRouteMapsUrl(trip, ProState.selectedToolDate);
@@ -953,14 +1063,14 @@
 
           ${
             home.param
-              ? `<label style="display:inline-flex;align-items:center;gap:7px;font-size:0.79rem;font-weight:800;color:#1b4f87;cursor:pointer;">
+              ? `<label style="display:inline-flex;align-items:center;gap:7px;font-size:0.79rem;font-weight:800;cursor:pointer;">
                   <input type="checkbox" id="tp-return-home-cb" ${ProState.returnToHomestay ? "checked" : ""} style="width:15px;height:15px;accent-color:#1d84ec;">
                   Vẽ đường quay về Homestay vào cuối ngày
                 </label>`
               : `<div class="tp-w-note">💡 Chưa lưu Homestay cho chuyến này — tuyến đang bắt đầu từ điểm sớm nhất trong ngày (bạn có thể lưu Homestay ở nút <strong>Lộ trình từ Homestay</strong>).</div>`
           }
 
-          ${routeInfo.overflow ? `<div class="tp-w-note" style="color:#b45309;">⚠️ Google Maps giới hạn tối đa 9 điểm dừng/tuyến — hệ thống đang vẽ ${routeInfo.count} điểm đầu tiên theo đúng thứ tự giờ.</div>` : ""}
+          ${routeInfo.overflow ? `<div class="tp-w-note" style="color:#d97706;">⚠️ Google Maps giới hạn tối đa 9 điểm dừng/tuyến — hệ thống đang vẽ ${routeInfo.count} điểm đầu tiên theo đúng thứ tự giờ.</div>` : ""}
 
           <div class="tp-route-preview">
             <div class="tp-w-note" style="margin-bottom:2px;"><strong>Thứ tự di chuyển tự động (giờ sớm đi trước → giờ muộn đi sau):</strong></div>
@@ -972,9 +1082,7 @@
           </div>
         </div>
       `;
-    }
-    // NGĂN 3: CHECKLIST ĐỒNG BỘ 2 NGƯỜI
-    else if (ProState.openDrawer === "checklist") {
+    } else if (ProState.openDrawer === "checklist") {
       drawerHtml = `
         <div class="tp-drawer">
           <div class="tp-progress-wrap">
@@ -1013,9 +1121,7 @@
           </form>
         </div>
       `;
-    }
-    // NGĂN 4: VÉ & ĐẶT CHỖ
-    else if (ProState.openDrawer === "bookings") {
+    } else if (ProState.openDrawer === "bookings") {
       drawerHtml = `
         <div class="tp-drawer">
           <div class="tp-book-list">
@@ -1068,7 +1174,7 @@
           ➕ Thêm hoạt động riêng (có Maps)
         </button>
         <button type="button" class="tp-tab-pill ${ProState.openDrawer === "tools" ? "active" : ""}" data-tp-drawer="tools">
-          🗺️ Lộ trình ngày (${ProState.activities.length}) &amp; Dời giờ
+          🗺️ Lộ trình ngày (${allActs.length}) &amp; Dời giờ
         </button>
         <button type="button" class="tp-tab-pill ${ProState.openDrawer === "checklist" ? "active" : ""}" data-tp-drawer="checklist">
           ✅ Checklist (${doneCount}/${checklist.length})
@@ -1082,7 +1188,7 @@
 
     bindCompanionEvents(box);
     loadWeatherForTrip(trip, false);
-    setTimeout(enhanceTimelineMapsLinks, 60);
+    enhanceTimelineMapsLinks();
   }
 
   function bindCompanionEvents(box) {
@@ -1214,7 +1320,6 @@
       const trip = getActiveTrip();
       if (!trip) return;
 
-      // Lưu hoạt động riêng phát sinh có link ghim Maps
       if (e.target && e.target.id === "tp-custom-act-form") {
         e.preventDefault();
         if (!navigator.onLine) { toast("Đang mất mạng, không thể lưu hoạt động.", "error"); return; }
@@ -1256,9 +1361,8 @@
 
           await db.collection("trips").doc(trip.id).collection("activities").add(payload);
           ProState.selectedToolDate = date;
-          ProState.openDrawer = "tools"; // Tự chuyển sang xem trước lộ trình đã sắp theo thứ tự giờ!
+          ProState.openDrawer = "tools";
           toast(`Đã thêm "${title}" lúc ${startTime} và tự xếp vào tuyến đường! 🗺️`, "success");
-          renderCompanionBox();
         } catch (err) {
           toast(typeof translateFirebaseError === "function" ? translateFirebaseError(err) : "Lỗi lưu hoạt động.", "error");
         } finally {
@@ -1298,26 +1402,17 @@
   }
 
   function installTripHooks() {
-    if (typeof window.renderTripDetail === "function" && !window._tripProV2Wrapped) {
-      window._tripProV2Wrapped = true;
+    if (typeof window.renderTripDetail === "function" && !window._tripProV3Wrapped) {
+      window._tripProV3Wrapped = true;
       const _orig = window.renderTripDetail;
       window.renderTripDetail = function () {
         _orig();
-        setTimeout(renderCompanionBox, 25);
+        renderCompanionBox();
       };
     }
 
     window.Stage3Hooks = window.Stage3Hooks || [];
     window.Stage3Hooks.push(() => setTimeout(renderCompanionBox, 40));
-
-    // Theo dõi nhẹ vùng Tab Lịch trình để tự gắn link Google Maps ngay khi Timeline vẽ lại
-    let obsTimer = null;
-    const obs = new MutationObserver(() => {
-      clearTimeout(obsTimer);
-      obsTimer = setTimeout(enhanceTimelineMapsLinks, 90);
-    });
-    const itinTab = document.getElementById("tab-itinerary");
-    if (itinTab) obs.observe(itinTab, { childList: true, subtree: true });
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -1327,16 +1422,6 @@
     setTimeout(() => {
       mountDarkModeToggle();
       renderCompanionBox();
-    }, 650);
-
-    if (typeof auth !== "undefined" && auth) {
-      auth.onAuthStateChanged((user) => {
-        if (!user && ProState.unsubActivities) {
-          ProState.unsubActivities();
-          ProState.unsubActivities = null;
-          ProState.activities = [];
-        }
-      });
-    }
+    }, 500);
   });
 })();
