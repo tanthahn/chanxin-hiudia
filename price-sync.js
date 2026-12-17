@@ -1,14 +1,15 @@
 // =========================================================
-// QUẢN LÝ BẢNG GIÁ CHUẨN & ĐỒNG BỘ CHI PHÍ ĐỊNH KỲ (price-sync.js v2)
-// - Đọc trực tiếp từ BudgetState.expenses (actual / estimated) đúng chuẩn budget.js
-// - Phân loại chuẩn đủ 6 mã hạng mục (transport, rental, homestay, food, ticket, other)
-// - Tự bắt đúng chuyến đang chọn ở bộ lọc #budget-trip-select bên Tab Chi phí
-// - Mở rộng đủ 15 tỉnh thành (thêm Măng Đen, Sa Pa, Hà Nội) + xuất window.PriceCatalogAPI
+// BẢNG GIÁ THỰC TẾ & TRA GIÁ TRỰC TIẾP THEO NGÀY LỊCH TRÌNH (price-sync.js v3)
+// - Tự lấy Ngày đi – Ngày về từ chuyến đang chọn (kèm 2 ô đổi ngày nhanh)
+// - Nút 1 chạm tra giá thật điền sẵn ngày & 2 người: Skyscanner, Booking, Vexere, Maps
+// - Khóa tọa độ quanh Homestay đã lưu để soi Menu quán ăn & Review Homestay trên Maps
+// - Gỡ bỏ tab Google Sheets CSV rườm rà; lưu giá mới tự đồng bộ 2 máy qua Firestore
+// - Đối chiếu thực chi đọc trực tiếp từ BudgetState (actual / estimated)
 // =========================================================
 
 (() => {
   const LOCAL_CATALOG_KEY = "cx_hd_price_catalog_v2";
-  const LOCAL_CFG_KEY = "cx_hd_price_sync_cfg_v1";
+  const LOCAL_META_KEY = "cx_hd_price_meta_v3";
 
   const DEFAULT_PRICES = {
     dalat: {
@@ -88,22 +89,112 @@
     }
   };
 
+  const LIVE_LOOKUP_META = {
+    dalat: {
+      iata: "DLI", flightLabel: "Máy bay SGN → Đà Lạt",
+      bookingQuery: "Đà Lạt, Lâm Đồng", lat: 11.9404, lng: 108.4583,
+      vexereUrl: "https://vexere.com/vi-VN/ve-xe-khach-tu-sai-gon-di-da-lat-lam-dong-129t23991.html",
+      busLabel: "Xe khách Vexere", hasTrain: false
+    },
+    nhatrang: {
+      iata: "CXR", flightLabel: "Máy bay SGN → Cam Ranh",
+      bookingQuery: "Nha Trang, Khánh Hòa", lat: 12.2388, lng: 109.1967,
+      vexereUrl: "https://vexere.com/vi-VN/ve-xe-khach-tu-sai-gon-di-nha-trang-khanh-hoa-129t23591.html",
+      busLabel: "Xe khách Vexere", hasTrain: true
+    },
+    vungtau: {
+      iata: "", bookingQuery: "Vũng Tàu", lat: 10.3459, lng: 107.0843,
+      vexereUrl: "https://vexere.com/vi-VN/ve-xe-khach-tu-sai-gon-di-vung-tau-ba-ria-vung-tau-129t2131.html",
+      busLabel: "Xe Limousine Vexere", hasTrain: false
+    },
+    phanthiet: {
+      iata: "", bookingQuery: "Mũi Né, Phan Thiết", lat: 10.9515, lng: 108.2345,
+      busSearch: "vé xe Phương Trang Limousine TP.HCM đi Phan Thiết Mũi Né",
+      busLabel: "Xe TP.HCM → Mũi Né", hasTrain: true
+    },
+    phuquy: {
+      iata: "", bookingQuery: "Đảo Phú Quý, Bình Thuận", lat: 10.5280, lng: 108.9480,
+      ferryUrl: "https://vetaucaotoc.net/product/ve-tau-phan-thiet-phu-quy/",
+      ferryLabel: "Tàu cao tốc Phú Quý",
+      busSearch: "vé xe Phương Trang BX Miền Tây đi Phan Thiết",
+      busLabel: "Xe TP.HCM → Phan Thiết", hasTrain: false
+    },
+    phuquoc: {
+      iata: "PQC", flightLabel: "Máy bay SGN → Phú Quốc",
+      bookingQuery: "Phú Quốc, Kiên Giang", lat: 10.2170, lng: 103.9575,
+      ferryUrl: "https://superdong.com.vn/",
+      ferryLabel: "Tàu Superdong Hà Tiên",
+      busSearch: "vé xe Phương Trang BX Miền Tây đi Hà Tiên Rạch Giá",
+      busLabel: "Xe TP.HCM → Bến tàu", hasTrain: false
+    },
+    danang: {
+      iata: "DAD", flightLabel: "Máy bay SGN → Đà Nẵng",
+      bookingQuery: "Đà Nẵng", lat: 16.0544, lng: 108.2022,
+      hasTrain: true
+    },
+    quynhon: {
+      iata: "UIH", flightLabel: "Máy bay SGN → Quy Nhơn",
+      bookingQuery: "Quy Nhơn, Bình Định", lat: 13.7820, lng: 109.2197,
+      vexereUrl: "https://vexere.com/vi-VN/ve-xe-khach-tu-sai-gon-di-quy-nhon-binh-dinh-129t2521.html",
+      busLabel: "Xe khách Vexere", hasTrain: true
+    },
+    hue: {
+      iata: "HUI", flightLabel: "Máy bay SGN → Huế",
+      bookingQuery: "Huế, Thừa Thiên Huế", lat: 16.4637, lng: 107.5909,
+      hasTrain: true
+    },
+    cantho: {
+      iata: "", bookingQuery: "Cần Thơ", lat: 10.0452, lng: 105.7469,
+      busSearch: "vé xe Phương Trang BX Miền Tây đi Cần Thơ",
+      busLabel: "Xe BX Miền Tây → Cần Thơ", hasTrain: false
+    },
+    phuyen: {
+      iata: "TBB", flightLabel: "Máy bay SGN → Tuy Hòa",
+      bookingQuery: "Tuy Hòa, Phú Yên", lat: 13.0955, lng: 109.3209,
+      busSearch: "vé xe giường nằm TP.HCM đi Tuy Hòa Phú Yên",
+      busLabel: "Xe đi Phú Yên", hasTrain: true
+    },
+    mangden: {
+      iata: "PXU", flightLabel: "Máy bay SGN → Pleiku",
+      bookingQuery: "Măng Đen, Kon Tum", lat: 14.5960, lng: 108.2930,
+      busSearch: "vé xe giường nằm TP.HCM đi Măng Đen Kon Tum",
+      busLabel: "Xe đi Măng Đen", hasTrain: false
+    },
+    ninhbinh: {
+      iata: "HAN", flightLabel: "Máy bay SGN → Hà Nội",
+      bookingQuery: "Ninh Bình", lat: 20.2506, lng: 105.9745,
+      busSearch: "vé xe limousine Nội Bài Hà Nội đi Ninh Bình",
+      busLabel: "Limousine → Ninh Bình", hasTrain: true
+    },
+    hanoi: {
+      iata: "HAN", flightLabel: "Máy bay SGN → Hà Nội",
+      bookingQuery: "Hà Nội", lat: 21.0285, lng: 105.8542,
+      hasTrain: true
+    },
+    sapa: {
+      iata: "HAN", flightLabel: "Máy bay SGN → Hà Nội",
+      bookingQuery: "Sa Pa, Lào Cai", lat: 22.3364, lng: 103.8438,
+      busSearch: "vé xe cabin Nội Bài đi Sa Pa",
+      busLabel: "Xe cabin → Sa Pa", hasTrain: false
+    }
+  };
+
   const PriceState = {
     expanded: false,
-    activeSubTab: "catalog", // "catalog" | "actual" | "sync"
+    activeSubTab: "catalog", // "catalog" | "actual"
     selectedDestId: "dalat",
-    daysOverride: null,
+    startDate: "",
+    endDate: "",
+    linkedTripId: "",
+    linkedTripName: "",
     targetCap: 6000000,
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)),
-    config: {
-      sheetCsvUrl: "",
-      cycleDays: 4,
+    meta: {
       lastUpdatedAt: 0,
       lastSource: "Mặc định"
     },
     actualBreakdown: null,
     actualTripName: "",
-    isSyncing: false,
     unsubCatalog: null
   };
 
@@ -120,12 +211,11 @@
   }
 
   function fmtVnd(n) {
-    const num = Math.round(Number(n) || 0);
-    return num.toLocaleString("vi-VN") + "đ";
+    return Math.round(Number(n) || 0).toLocaleString("vi-VN") + "đ";
   }
 
   function fmtDateTime(ms) {
-    if (!ms) return "Chưa cập nhật";
+    if (!ms) return "Chưa rà giá";
     const d = new Date(ms);
     const pad = (x) => String(x).padStart(2, "0");
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} lúc ${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -134,6 +224,54 @@
   function daysSince(ms) {
     if (!ms) return 999;
     return Math.floor((Date.now() - ms) / 86400000);
+  }
+
+  function isoToDateObj(iso) {
+    const p = String(iso || "").split("-").map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return null;
+    return new Date(p[0], p[1] - 1, p[2]);
+  }
+
+  function dateObjToIso(d) {
+    const pad = (x) => String(x).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function addDaysToIso(iso, offset) {
+    const d = isoToDateObj(iso) || new Date();
+    d.setDate(d.getDate() + offset);
+    return dateObjToIso(d);
+  }
+
+  function fmtDDMM(iso) {
+    const d = isoToDateObj(iso);
+    if (!d) return "";
+    const pad = (x) => String(x).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  }
+
+  function fmtDDMMYYYY(iso, sep = "/") {
+    const d = isoToDateObj(iso);
+    if (!d) return "";
+    const pad = (x) => String(x).padStart(2, "0");
+    return `${pad(d.getDate())}${sep}${pad(d.getMonth() + 1)}${sep}${d.getFullYear()}`;
+  }
+
+  function fmtSkyscannerDate(iso) {
+    const d = isoToDateObj(iso);
+    if (!d) return "";
+    const pad = (x) => String(x).padStart(2, "0");
+    return `${String(d.getFullYear()).slice(-2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  }
+
+  function getActiveDaysCount() {
+    const s = isoToDateObj(PriceState.startDate);
+    const e = isoToDateObj(PriceState.endDate);
+    if (s && e && e >= s) {
+      return Math.max(1, Math.min(30, Math.round((e - s) / 86400000) + 1));
+    }
+    const item = PriceState.prices[PriceState.selectedDestId] || PriceState.prices.dalat;
+    return Math.max(1, Number(item.days) || 3);
   }
 
   function detectDestId(text) {
@@ -156,7 +294,6 @@
     return "dalat";
   }
 
-  // Ưu tiên lấy đúng chuyến đang lọc bên Tab Chi phí (#budget-trip-select / BudgetState)
   function getTargetBudgetTrip() {
     if (typeof AppState === "undefined" || !Array.isArray(AppState.trips) || AppState.trips.length === 0) return null;
     if (typeof BudgetState !== "undefined" && BudgetState.selectedTripId && BudgetState.selectedTripId !== "ALL") {
@@ -168,6 +305,29 @@
       if (hitApp) return hitApp;
     }
     return AppState.trips[0];
+  }
+
+  function syncDatesFromActiveTrip(force = false) {
+    const trip = getTargetBudgetTrip();
+    if (trip && (force || PriceState.linkedTripId !== trip.id)) {
+      PriceState.linkedTripId = trip.id;
+      PriceState.linkedTripName = trip.name || trip.destination || "";
+      PriceState.selectedDestId = detectDestId(`${trip.destination || ""} ${trip.name || ""}`);
+      if (trip.startDate) {
+        PriceState.startDate = trip.startDate;
+        PriceState.endDate = trip.endDate && trip.endDate >= trip.startDate ? trip.endDate : addDaysToIso(trip.startDate, 2);
+      }
+      return;
+    }
+
+    if (!PriceState.startDate || !PriceState.endDate) {
+      const d = new Date();
+      d.setDate(d.getDate() + 14);
+      const startIso = dateObjToIso(d);
+      const item = PriceState.prices[PriceState.selectedDestId] || PriceState.prices.dalat;
+      PriceState.startDate = startIso;
+      PriceState.endDate = addDaysToIso(startIso, Math.max(1, (item.days || 3) - 1));
+    }
   }
 
   function computeTotalForItem(item, days) {
@@ -191,7 +351,92 @@
   }
 
   // =========================================================
-  // 1. LƯU TRỮ FIRESTORE + PHÂN TÍCH CSV GOOGLE SHEET
+  // 1. TẠO BỘ LINK TRA GIÁ THẬT ĐIỀN SẴN NGÀY & 2 NGƯỜI
+  // =========================================================
+
+  function buildLiveLookupLinks(item) {
+    const meta = LIVE_LOOKUP_META[item.id] || LIVE_LOOKUP_META.dalat;
+    const startIso = PriceState.startDate;
+    const endIso = PriceState.endDate >= startIso ? PriceState.endDate : addDaysToIso(startIso, 1);
+    const bookingCheckout = endIso === startIso ? addDaysToIso(startIso, 1) : endIso;
+    const rangeLabel = `${fmtDDMM(startIso)} → ${fmtDDMM(endIso)}`;
+
+    const links = [];
+
+    if (meta.iata) {
+      const skyUrl = `https://www.skyscanner.com.vn/transport/flights/sgn/${meta.iata.toLowerCase()}/${fmtSkyscannerDate(startIso)}/${fmtSkyscannerDate(endIso)}/?adults=2&cabinclass=economy&rtn=1&currency=VND`;
+      links.push({
+        icon: "✈️",
+        label: `${meta.flightLabel || "Máy bay"} (${rangeLabel})`,
+        url: skyUrl,
+        accent: true
+      });
+    }
+
+    const bookingUrl = `https://www.booking.com/searchresults.vi.html?ss=${encodeURIComponent(meta.bookingQuery || item.name)}&checkin=${startIso}&checkout=${bookingCheckout}&group_adults=2&no_rooms=1&selected_currency=VND`;
+    links.push({
+      icon: "🏨",
+      label: `Phòng Booking (${rangeLabel} · 2 người)`,
+      url: bookingUrl,
+      accent: true
+    });
+
+    if (meta.vexereUrl) {
+      links.push({
+        icon: "🚌",
+        label: `${meta.busLabel || "Xe khách"} (${fmtDDMM(startIso)})`,
+        url: `${meta.vexereUrl}?date=${fmtDDMMYYYY(startIso, "-")}`
+      });
+    } else if (meta.busSearch) {
+      links.push({
+        icon: "🚌",
+        label: `${meta.busLabel || "Vé xe"} (${fmtDDMM(startIso)})`,
+        url: `https://www.google.com/search?q=${encodeURIComponent(`${meta.busSearch} ngày ${fmtDDMMYYYY(startIso)}`)}`
+      });
+    }
+
+    if (meta.ferryUrl) {
+      links.push({
+        icon: "⛴️",
+        label: meta.ferryLabel || "Tàu cao tốc",
+        url: meta.ferryUrl
+      });
+    }
+
+    if (meta.hasTrain) {
+      links.push({
+        icon: "🚂",
+        label: `Tàu hỏa DSVN (${fmtDDMM(startIso)})`,
+        url: "https://dsvn.vn/"
+      });
+    }
+
+    const trip = getTargetBudgetTrip();
+    const tripMatchesDest = trip && detectDestId(`${trip.destination || ""} ${trip.name || ""}`) === item.id;
+    const hasHomeCoords = tripMatchesDest && typeof trip.homestayLat === "number" && typeof trip.homestayLng === "number";
+    const mapLat = hasHomeCoords ? trip.homestayLat : meta.lat;
+    const mapLng = hasHomeCoords ? trip.homestayLng : meta.lng;
+    const homeAddr = tripMatchesDest && trip.homestayAddress ? trip.homestayAddress.trim() : "";
+    const areaHint = homeAddr ? `gần ${homeAddr}` : item.name;
+    const areaTag = homeAddr ? "quanh Homestay" : item.name;
+
+    links.push({
+      icon: "🍜",
+      label: `Soi Menu & giá quán ăn ${areaTag} (Maps)`,
+      url: `https://www.google.com/maps/search/${encodeURIComponent(`quán ăn ngon menu ${areaHint}`)}/@${mapLat.toFixed(5)},${mapLng.toFixed(5)},15z`
+    });
+
+    links.push({
+      icon: "🏡",
+      label: `Review & giá Homestay ${areaTag} (Maps)`,
+      url: `https://www.google.com/maps/search/${encodeURIComponent(`homestay ${areaHint}`)}/@${mapLat.toFixed(5)},${mapLng.toFixed(5)},14z`
+    });
+
+    return { links, hasHomeLock: Boolean(homeAddr || hasHomeCoords) };
+  }
+
+  // =========================================================
+  // 2. LƯU TRỮ & ĐỒNG BỘ 2 MÁY QUA FIRESTORE
   // =========================================================
 
   function loadLocalData() {
@@ -202,20 +447,20 @@
           if (p[k]) PriceState.prices[k] = { ...DEFAULT_PRICES[k], ...p[k] };
         });
       }
-      const c = JSON.parse(localStorage.getItem(LOCAL_CFG_KEY) || "null");
-      if (c && typeof c === "object") {
-        PriceState.config = { ...PriceState.config, ...c };
+      const m = JSON.parse(localStorage.getItem(LOCAL_META_KEY) || "null");
+      if (m && typeof m === "object") {
+        PriceState.meta = { ...PriceState.meta, ...m };
       }
     } catch (e) {}
   }
 
-  async function saveCatalogEverywhere(sourceLabel = "Chỉnh tay trên web") {
-    PriceState.config.lastUpdatedAt = Date.now();
-    PriceState.config.lastSource = sourceLabel;
+  async function saveCatalogEverywhere(sourceLabel = "Rà giá thực tế") {
+    PriceState.meta.lastUpdatedAt = Date.now();
+    PriceState.meta.lastSource = sourceLabel;
 
     try {
       localStorage.setItem(LOCAL_CATALOG_KEY, JSON.stringify(PriceState.prices));
-      localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify(PriceState.config));
+      localStorage.setItem(LOCAL_META_KEY, JSON.stringify(PriceState.meta));
     } catch (e) {}
 
     if (typeof auth !== "undefined" && auth && auth.currentUser && typeof db !== "undefined" && db && navigator.onLine) {
@@ -223,7 +468,10 @@
         await db.collection("settings").doc("priceCatalog").set(
           {
             prices: PriceState.prices,
-            config: PriceState.config,
+            config: {
+              lastUpdatedAt: PriceState.meta.lastUpdatedAt,
+              lastSource: PriceState.meta.lastSource
+            },
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           },
           { merge: true }
@@ -247,144 +495,19 @@
             try { localStorage.setItem(LOCAL_CATALOG_KEY, JSON.stringify(PriceState.prices)); } catch (e) {}
           }
           if (d.config && typeof d.config === "object") {
-            PriceState.config = { ...PriceState.config, ...d.config };
-            try { localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify(PriceState.config)); } catch (e) {}
+            if (d.config.lastUpdatedAt) PriceState.meta.lastUpdatedAt = d.config.lastUpdatedAt;
+            if (d.config.lastSource) PriceState.meta.lastSource = d.config.lastSource;
+            try { localStorage.setItem(LOCAL_META_KEY, JSON.stringify(PriceState.meta)); } catch (e) {}
           }
           renderPriceWidget();
-          maybeAutoSyncFromSheet();
         }
       },
       () => {}
     );
   }
 
-  function normalizeSheetCsvUrl(rawUrl) {
-    const s = String(rawUrl || "").trim();
-    if (!s) return "";
-    if (/output=csv|format=csv/i.test(s)) return s;
-    const m = s.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
-    if (m) {
-      const gidMatch = s.match(/[?&#]gid=(\d+)/);
-      const gid = gidMatch ? gidMatch[1] : "0";
-      return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv&gid=${gid}`;
-    }
-    return s;
-  }
-
-  function parseCsvRows(text) {
-    const rows = [];
-    let row = [];
-    let field = "";
-    let inQuotes = false;
-
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      const next = text[i + 1];
-      if (inQuotes) {
-        if (ch === '"' && next === '"') { field += '"'; i++; }
-        else if (ch === '"') inQuotes = false;
-        else field += ch;
-      } else {
-        if (ch === '"') inQuotes = true;
-        else if (ch === ",") { row.push(field.trim()); field = ""; }
-        else if (ch === "\n") { row.push(field.trim()); if (row.some(Boolean)) rows.push(row); row = []; field = ""; }
-        else if (ch !== "\r") field += ch;
-      }
-    }
-    if (field.length > 0 || row.length > 0) {
-      row.push(field.trim());
-      if (row.some(Boolean)) rows.push(row);
-    }
-    return rows;
-  }
-
-  function parseMoneyCell(val) {
-    const digits = String(val || "").replace(/[^\d]/g, "");
-    return digits ? parseInt(digits, 10) : 0;
-  }
-
-  async function syncPricesFromGoogleSheet(silent = false) {
-    const rawUrl = (PriceState.config.sheetCsvUrl || "").trim();
-    if (!rawUrl) {
-      if (!silent) toast("Chưa dán link Google Sheet CSV.", "error");
-      return;
-    }
-    if (!navigator.onLine) {
-      if (!silent) toast("Đang mất mạng, không thể đồng bộ Google Sheet.", "error");
-      return;
-    }
-    if (PriceState.isSyncing) return;
-
-    PriceState.isSyncing = true;
-    renderPriceWidget();
-
-    try {
-      const url = normalizeSheetCsvUrl(rawUrl);
-      const sep = url.includes("?") ? "&" : "?";
-      const res = await fetch(`${url}${sep}_t=${Date.now()}`);
-      if (!res.ok) throw new Error(`Không tải được bảng giá (HTTP ${res.status}). Hãy đảm bảo đã bật "Xuất bản lên web".`);
-
-      const csvText = await res.text();
-      if (csvText.trim().startsWith("<!DOCTYPE") || csvText.trim().startsWith("<html")) {
-        throw new Error("Link trả về trang HTML thay vì CSV — hãy vào Google Sheets → Tệp → Chia sẻ → Xuất bản lên web → chọn định dạng CSV.");
-      }
-
-      const rows = parseCsvRows(csvText);
-      if (rows.length < 2) throw new Error("File CSV trống hoặc chưa có dữ liệu bảng giá.");
-
-      let updatedCount = 0;
-      for (let i = 1; i < rows.length; i++) {
-        const r = rows[i];
-        const rawKey = (r[0] || "").trim().toLowerCase();
-        const key = DEFAULT_PRICES[rawKey] ? rawKey : detectDestId(r[1] || r[0] || "");
-        if (!PriceState.prices[key]) continue;
-
-        const transport2 = parseMoneyCell(r[3]);
-        const roomPerNight = parseMoneyCell(r[4]);
-        const bikePerDay = parseMoneyCell(r[5]);
-        const foodPerDay = parseMoneyCell(r[6]);
-        const tickets2 = parseMoneyCell(r[7]);
-        const days = Math.max(1, parseInt(r[2], 10) || PriceState.prices[key].days);
-
-        if (transport2 + roomPerNight + foodPerDay > 0) {
-          PriceState.prices[key] = {
-            ...PriceState.prices[key],
-            name: (r[1] || PriceState.prices[key].name).trim(),
-            days,
-            transport2: transport2 || PriceState.prices[key].transport2,
-            roomPerNight: roomPerNight || PriceState.prices[key].roomPerNight,
-            bikePerDay: bikePerDay || PriceState.prices[key].bikePerDay,
-            foodPerDay: foodPerDay || PriceState.prices[key].foodPerDay,
-            tickets2,
-            note: (r[8] || PriceState.prices[key].note || "").trim()
-          };
-          updatedCount += 1;
-        }
-      }
-
-      if (updatedCount === 0) throw new Error("Không đọc được dòng dữ liệu tỉnh nào khớp mẫu CSV.");
-
-      await saveCatalogEverywhere(`Google Sheet (${updatedCount} tỉnh)`);
-      toast(`Đã đồng bộ bảng giá mới cho ${updatedCount} tỉnh từ Google Sheet! 📊`, "success");
-    } catch (err) {
-      if (!silent) toast(err && err.message ? err.message : "Lỗi đồng bộ Google Sheet.", "error");
-    } finally {
-      PriceState.isSyncing = false;
-      renderPriceWidget();
-    }
-  }
-
-  function maybeAutoSyncFromSheet() {
-    if (!PriceState.config.sheetCsvUrl || !navigator.onLine || PriceState.isSyncing) return;
-    const cycle = Math.max(1, Number(PriceState.config.cycleDays) || 4);
-    const elapsedDays = (Date.now() - (PriceState.config.lastUpdatedAt || 0)) / 86400000;
-    if (elapsedDays >= cycle) {
-      syncPricesFromGoogleSheet(true);
-    }
-  }
-
   // =========================================================
-  // 2. ĐỌC CHI TIÊU THỰC TẾ ĐÚNG CHUẨN budget.js (actual / estimated / rental)
+  // 3. ĐỐI CHIẾU THỰC CHI (ĐỌC ĐÚNG budget.js: actual / estimated)
   // =========================================================
 
   function mapExpenseBucket(ex) {
@@ -452,31 +575,17 @@
     const days = Math.max(1, dates.length);
     const nights = Math.max(1, days - 1);
 
-    PriceState.actualBreakdown = {
-      est,
-      act,
-      count: docs.length,
-      days,
-      nights
-    };
-  }
-
-  function buildSampleCsvTemplate() {
-    const header = "id,tinh_thanh,so_ngay,di_chuyen_2nguoi,phong_moi_dem,xe_xang_moi_ngay,an_uong_moi_ngay,ve_tour_2nguoi,ghi_chu";
-    const lines = Object.values(PriceState.prices).map((p) =>
-      [p.id, `"${p.name}"`, p.days, p.transport2, p.roomPerNight, p.bikePerDay, p.foodPerDay, p.tickets2, `"${(p.note || "").replace(/"/g, '""')}"`].join(",")
-    );
-    return [header, ...lines].join("\n");
+    PriceState.actualBreakdown = { est, act, count: docs.length, days, nights };
   }
 
   // =========================================================
-  // 3. CSS & GIAO DIỆN GỌN TRONG TAB CHI PHÍ
+  // 4. CSS & GIAO DIỆN 2 TAB GỌN SẠCH (TƯƠNG THÍCH DARK MODE)
   // =========================================================
 
   function injectPriceStyles() {
-    if (document.getElementById("price-sync-v2-styles")) return;
+    if (document.getElementById("price-sync-v3-styles")) return;
     const style = document.createElement("style");
-    style.id = "price-sync-v2-styles";
+    style.id = "price-sync-v3-styles";
     style.textContent = `
       #ps-card {
         margin-bottom: 16px;
@@ -495,27 +604,61 @@
       .ps-badge.fresh { background: #dcfce7; color: #15803d; }
       .ps-badge.stale { background: #fef3c7; color: #b45309; }
 
-      .ps-head-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
       .ps-body { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #c6e0fb; display: flex; flex-direction: column; gap: 12px; }
 
-      .ps-subtabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #eaf4fe; padding: 4px; border-radius: 12px; border: 1px solid #d1e6fb; }
-      .ps-subtab { border: none; background: transparent; color: #476686; font-family: 'Nunito', sans-serif; font-size: 0.81rem; font-weight: 800; padding: 7px 8px; border-radius: 9px; cursor: pointer; }
+      .ps-subtabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; background: #eaf4fe; padding: 4px; border-radius: 12px; border: 1px solid #d1e6fb; }
+      .ps-subtab { border: none; background: transparent; color: #476686; font-family: 'Nunito', sans-serif; font-size: 0.82rem; font-weight: 800; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
       .ps-subtab.active { background: linear-gradient(135deg, #1d84ec, #48a7ff); color: #ffffff; }
 
-      .ps-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-      .ps-row-top select, .ps-row-top input {
-        padding: 7px 10px; border-radius: 10px; border: 1.5px solid #cde4fb; background: #fff;
-        font-family: 'Nunito', sans-serif; font-size: 0.83rem; font-weight: 800; color: #0f2f54;
+      .ps-controls-grid {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr 1fr 0.9fr;
+        gap: 9px;
+        align-items: end;
       }
 
-      .ps-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
       .ps-field { display: flex; flex-direction: column; gap: 4px; }
       .ps-field.span-2 { grid-column: 1 / -1; }
-      .ps-field label { font-size: 0.76rem; font-weight: 800; color: #244b75; }
+      .ps-field label { font-size: 0.75rem; font-weight: 800; color: #244b75; }
       .ps-field input, .ps-field select {
         width: 100%; padding: 8px 10px; border-radius: 10px; border: 1.5px solid #d2e6fa;
-        background: #ffffff; font-family: 'Nunito', sans-serif; font-size: 0.84rem; color: #0f2f54; box-sizing: border-box;
+        background: #ffffff; font-family: 'Nunito', sans-serif; font-size: 0.83rem; font-weight: 700; color: #0f2f54; box-sizing: border-box;
       }
+
+      .ps-live-box {
+        padding: 12px 14px;
+        border-radius: 13px;
+        background: #eef6ff;
+        border: 1.5px dashed #8bc3fb;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .ps-live-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        font-size: 0.8rem; font-weight: 800; color: #104985;
+      }
+      .ps-sync-trip-btn {
+        border: 1px solid #9dc9fa; background: #ffffff; color: #145da6;
+        border-radius: 999px; padding: 3px 10px; font-family: 'Nunito', sans-serif;
+        font-size: 0.73rem; font-weight: 800; cursor: pointer;
+      }
+      .ps-sync-trip-btn:hover { background: #1d84ec; border-color: #1d84ec; color: #ffffff; }
+
+      .ps-live-links { display: flex; flex-wrap: wrap; gap: 7px; }
+      .ps-live-btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 7px 12px; border-radius: 999px;
+        background: #ffffff; border: 1.5px solid #b8dafc;
+        color: #124c8a; font-family: 'Nunito', sans-serif;
+        font-size: 0.78rem; font-weight: 800; text-decoration: none;
+        transition: all 0.15s ease;
+      }
+      .ps-live-btn:hover { background: #1d84ec; border-color: #1d84ec; color: #ffffff; }
+      .ps-live-btn.accent { background: linear-gradient(135deg, #1d84ec, #48a7ff); border-color: #176fd0; color: #ffffff; }
+      .ps-live-btn.accent:hover { filter: brightness(1.06); }
+
+      .ps-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 
       .ps-summary-box {
         padding: 12px 14px; border-radius: 13px; background: #ffffff; border: 1.5px solid #cfe5fc;
@@ -526,13 +669,6 @@
       .ps-cap-pill.ok { background: #dcfce7; color: #15803d; }
       .ps-cap-pill.over { background: #fee2e2; color: #b91c1c; }
 
-      .ps-check-links { display: flex; gap: 7px; flex-wrap: wrap; }
-      .ps-check-a {
-        padding: 5px 11px; border-radius: 999px; background: #ffffff; border: 1px solid #badbfc;
-        color: #155da8; font-size: 0.76rem; font-weight: 800; text-decoration: none;
-      }
-      .ps-check-a:hover { background: #1d84ec; border-color: #1d84ec; color: #fff; }
-
       .ps-table-wrap { overflow-x: auto; }
       .ps-compare-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; background: #fff; border-radius: 11px; overflow: hidden; border: 1px solid #d7e8fb; }
       .ps-compare-table th, .ps-compare-table td { padding: 8px 10px; border-bottom: 1px solid #e6f0fb; text-align: left; }
@@ -542,17 +678,24 @@
 
       .ps-note { font-size: 0.77rem; color: #52708f; line-height: 1.48; }
 
-      @media (max-width: 680px) {
-        .ps-subtabs { grid-template-columns: 1fr; }
-        .ps-edit-grid { grid-template-columns: 1fr; }
+      @media (max-width: 820px) {
+        .ps-controls-grid { grid-template-columns: 1fr 1fr; }
+      }
+      @media (max-width: 640px) {
+        .ps-controls-grid, .ps-edit-grid, .ps-subtabs { grid-template-columns: 1fr; }
       }
 
+      /* Dark Mode */
       html.dark-mode #ps-card { background: #182b47 !important; border-color: #29466e !important; color: #e2eeff !important; }
-      html.dark-mode .ps-title { color: #f0f7ff !important; }
+      html.dark-mode .ps-title, html.dark-mode .ps-live-head { color: #f0f7ff !important; }
       html.dark-mode .ps-sub, html.dark-mode .ps-note { color: #a6bdd6 !important; }
       html.dark-mode .ps-subtabs { background: #132238 !important; border-color: #264166 !important; }
       html.dark-mode .ps-subtab:not(.active) { color: #a6bdd6 !important; }
-      html.dark-mode .ps-summary-box, html.dark-mode .ps-compare-table, html.dark-mode .ps-check-a { background: #132238 !important; border-color: #264166 !important; color: #e2eeff !important; }
+      html.dark-mode .ps-live-box { background: #13243d !important; border-color: #2d4f7c !important; }
+      html.dark-mode .ps-live-btn:not(.accent), html.dark-mode .ps-sync-trip-btn {
+        background: #1b3152 !important; border-color: #2e4d78 !important; color: #dbeafe !important;
+      }
+      html.dark-mode .ps-summary-box, html.dark-mode .ps-compare-table { background: #132238 !important; border-color: #264166 !important; color: #e2eeff !important; }
       html.dark-mode .ps-compare-table th { background: #1c3354 !important; color: #93c5fd !important; }
       html.dark-mode .ps-compare-table td { border-color: #22395c !important; }
       html.dark-mode .ps-total-num { color: #7dd3fc !important; }
@@ -571,6 +714,7 @@
       panel.insertBefore(card, panel.firstChild);
       bindPriceEvents(card);
     }
+    syncDatesFromActiveTrip(false);
     renderPriceWidget();
   }
 
@@ -578,23 +722,22 @@
     const card = document.getElementById("ps-card");
     if (!card) return;
 
-    const cfg = PriceState.config;
-    const cycle = Math.max(1, Number(cfg.cycleDays) || 4);
-    const ageDays = daysSince(cfg.lastUpdatedAt);
-    const isStale = ageDays >= cycle;
+    syncDatesFromActiveTrip(false);
+    const meta = PriceState.meta;
+    const ageDays = daysSince(meta.lastUpdatedAt);
     const totalProvinces = Object.keys(PriceState.prices).length;
 
-    const badgeHtml = !cfg.lastUpdatedAt
+    const badgeHtml = !meta.lastUpdatedAt
       ? `<span class="ps-badge stale">Chưa rà giá thực tế</span>`
-      : isStale
-        ? `<span class="ps-badge stale">⚠️ Đã ${ageDays} ngày chưa rà lại (chu kỳ ${cycle} ngày)</span>`
-        : `<span class="ps-badge fresh">✓ Giá mới (${ageDays === 0 ? "hôm nay" : `${ageDays} ngày trước`})</span>`;
+      : ageDays >= 7
+        ? `<span class="ps-badge stale">⚠️ Đã ${ageDays} ngày chưa rà lại</span>`
+        : `<span class="ps-badge fresh">✓ Đã rà (${ageDays === 0 ? "hôm nay" : `${ageDays} ngày trước`})</span>`;
 
     let bodyHtml = "";
 
     if (PriceState.expanded) {
       const item = PriceState.prices[PriceState.selectedDestId] || PriceState.prices.dalat;
-      const daysVal = PriceState.daysOverride || item.days || 3;
+      const daysVal = getActiveDaysCount();
       const calc = computeTotalForItem(item, daysVal);
       const diffCap = PriceState.targetCap - calc.total;
 
@@ -602,23 +745,46 @@
 
       if (PriceState.activeSubTab === "catalog") {
         const destOpts = Object.values(PriceState.prices)
-          .map((p) => `<option value="${esc(p.id)}" ${p.id === item.id ? "selected" : ""}>${esc(p.name)} (${p.days}N${Math.max(0, p.days - 1)}Đ)</option>`)
+          .map((p) => `<option value="${esc(p.id)}" ${p.id === item.id ? "selected" : ""}>${esc(p.name)}</option>`)
           .join("");
 
+        const live = buildLiveLookupLinks(item);
+        const activeTrip = getTargetBudgetTrip();
+
         innerTabHtml = `
-          <div class="ps-row-top">
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <select id="ps-dest-sel" aria-label="Chọn tỉnh">${destOpts}</select>
-              <select id="ps-days-sel" aria-label="Số ngày">
-                <option value="2" ${daysVal === 2 ? "selected" : ""}>2N1Đ</option>
-                <option value="3" ${daysVal === 3 ? "selected" : ""}>3N2Đ</option>
-                <option value="4" ${daysVal === 4 ? "selected" : ""}>4N3Đ</option>
-                <option value="5" ${daysVal === 5 ? "selected" : ""}>5N4Đ</option>
-              </select>
+          <div class="ps-controls-grid">
+            <div class="ps-field">
+              <label for="ps-dest-sel">Điểm đến</label>
+              <select id="ps-dest-sel">${destOpts}</select>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;font-size:0.78rem;font-weight:800;">
-              <span>Mốc ngân sách:</span>
-              <input type="number" id="ps-cap-input" value="${PriceState.targetCap}" step="500000" style="width:118px;">
+            <div class="ps-field">
+              <label for="ps-start-date">Ngày đi (tự theo lịch trình)</label>
+              <input type="date" id="ps-start-date" value="${esc(PriceState.startDate)}">
+            </div>
+            <div class="ps-field">
+              <label for="ps-end-date">Ngày về (${calc.days}N${calc.nights}Đ)</label>
+              <input type="date" id="ps-end-date" value="${esc(PriceState.endDate)}">
+            </div>
+            <div class="ps-field">
+              <label for="ps-cap-input">Mốc ngân sách (đ)</label>
+              <input type="number" id="ps-cap-input" value="${PriceState.targetCap}" step="500000" min="500000">
+            </div>
+          </div>
+
+          <div class="ps-live-box">
+            <div class="ps-live-head">
+              <span>🔍 Tra giá trực tiếp ngày <strong>${fmtDDMM(PriceState.startDate)} → ${fmtDDMM(PriceState.endDate)}</strong> (2 người · ${esc(item.name)})</span>
+              ${activeTrip ? `<button type="button" id="ps-sync-trip-dates" class="ps-sync-trip-btn">📅 Lấy ngày từ "${esc(activeTrip.name)}"</button>` : ""}
+            </div>
+            <div class="ps-live-links">
+              ${live.links
+                .map(
+                  (lk) => `<a class="ps-live-btn ${lk.accent ? "accent" : ""}" href="${esc(lk.url)}" target="_blank" rel="noopener noreferrer"><span>${lk.icon}</span><span>${esc(lk.label)}</span></a>`
+                )
+                .join("")}
+            </div>
+            <div class="ps-note">
+              ${live.hasHomeLock ? "🎯 Link Maps đang khóa đúng khu vực Homestay bạn đã lưu — bấm vào để xem ảnh menu quán ăn & giá phòng trong mục Đánh giá." : "💡 Bấm mở trang giá thật cho đúng khung ngày đi ở trên, xem xong điền con số thực tế vào các ô dưới đây rồi bấm Lưu để đồng bộ 2 máy."}
             </div>
           </div>
 
@@ -658,22 +824,18 @@
               <label for="ps-in-note">📝 Ghi chú nguồn giá</label>
               <input type="text" id="ps-in-note" value="${esc(item.note || "")}">
             </div>
-            <div class="ps-field span-2" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <div class="ps-check-links">
-                <a class="ps-check-a" href="https://www.google.com/search?q=${encodeURIComponent("giá vé xe máy bay TP.HCM đi " + item.name + " hôm nay")}" target="_blank" rel="noopener noreferrer">🔍 Tra giá vé hôm nay</a>
-                <a class="ps-check-a" href="https://www.google.com/travel/hotels?q=${encodeURIComponent("homestay " + item.name)}" target="_blank" rel="noopener noreferrer">🔍 Tra giá phòng</a>
-              </div>
-              <button type="submit" class="btn btn-primary btn-sm">💾 Lưu giá mới (đồng bộ 2 máy)</button>
+            <div class="ps-field span-2" style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary btn-sm">💾 Lưu giá mới (tự đồng bộ 2 máy)</button>
             </div>
           </form>
         `;
-      } else if (PriceState.activeSubTab === "actual") {
+      } else {
         const ab = PriceState.actualBreakdown;
         if (!ab || ab.count === 0) {
           innerTabHtml = `
             <div class="ps-note">
               Chuyến <strong>${esc(PriceState.actualTripName || "hiện tại")}</strong> chưa có khoản chi nào trong Tab Chi phí để đối chiếu.
-              Khi bạn ghi chi tiêu ở bên dưới (hoặc chọn chuyến khác ở ô lọc chuyến đi), bảng này sẽ tự tổng hợp ngay.
+              Khi bạn ghi chi tiêu ở bên dưới (hoặc đổi chuyến ở ô lọc chuyến đi), bảng này sẽ tự tổng hợp ngay.
             </div>
             <div><button type="button" id="ps-reload-actual" class="btn btn-soft btn-sm">🔄 Quét lại khoản chi</button></div>
           `;
@@ -713,45 +875,13 @@
             </div>
           `;
         }
-      } else {
-        innerTabHtml = `
-          <div class="ps-note">
-            <strong>Cơ chế tự đồng bộ 3–7 ngày qua Google Sheet:</strong>
-            Tạo 1 file Google Sheets dán bảng mẫu bên dưới → vào <strong>Tệp → Chia sẻ → Xuất bản lên web → Chọn CSV</strong> → dán link vào đây.
-            Mỗi khi mở web và đủ chu kỳ <strong>${cycle} ngày</strong>, cả Laptop và điện thoại tự kéo bảng giá mới nhất về!
-          </div>
-          <form id="ps-sync-cfg-form" class="ps-edit-grid">
-            <div class="ps-field span-2">
-              <label for="ps-sheet-url">Link Google Sheet CSV (đã Xuất bản lên web)</label>
-              <input type="url" id="ps-sheet-url" value="${esc(cfg.sheetCsvUrl || "")}" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv">
-            </div>
-            <div class="ps-field">
-              <label for="ps-cycle-days">Chu kỳ tự động đồng bộ / nhắc rà giá</label>
-              <select id="ps-cycle-days">
-                <option value="3" ${cycle === 3 ? "selected" : ""}>Mỗi 3 ngày</option>
-                <option value="4" ${cycle === 4 ? "selected" : ""}>Mỗi 4 ngày</option>
-                <option value="7" ${cycle === 7 ? "selected" : ""}>Mỗi 7 ngày (1 tuần)</option>
-              </select>
-            </div>
-            <div class="ps-field" style="justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary btn-sm">💾 Lưu cài đặt đồng bộ</button>
-            </div>
-          </form>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="ps-copy-csv-btn" class="btn btn-soft btn-sm">📋 Copy bảng mẫu CSV (dán vào Google Sheets)</button>
-            <button type="button" id="ps-sync-now-btn" class="btn btn-soft btn-sm" ${PriceState.isSyncing ? "disabled" : ""}>
-              ${PriceState.isSyncing ? "Đang kéo giá..." : "🔄 Đồng bộ từ Google Sheet ngay"}
-            </button>
-          </div>
-        `;
       }
 
       bodyHtml = `
         <div class="ps-body">
           <div class="ps-subtabs">
-            <button type="button" class="ps-subtab ${PriceState.activeSubTab === "catalog" ? "active" : ""}" data-ps-tab="catalog">💰 Bảng giá chuẩn (${totalProvinces} tỉnh)</button>
+            <button type="button" class="ps-subtab ${PriceState.activeSubTab === "catalog" ? "active" : ""}" data-ps-tab="catalog">💰 Bảng giá &amp; Tra giá theo ngày (${totalProvinces} tỉnh)</button>
             <button type="button" class="ps-subtab ${PriceState.activeSubTab === "actual" ? "active" : ""}" data-ps-tab="actual">📈 Đối chiếu thực chi</button>
-            <button type="button" class="ps-subtab ${PriceState.activeSubTab === "sync" ? "active" : ""}" data-ps-tab="sync">🔗 Tự đồng bộ 3–7 ngày</button>
           </div>
           ${innerTabHtml}
         </div>
@@ -761,15 +891,12 @@
     card.innerHTML = `
       <div class="ps-head">
         <div class="ps-head-left">
-          <div class="ps-title">📊 Bảng giá thực tế &amp; Đồng bộ định kỳ ${badgeHtml}</div>
-          <div class="ps-sub">Cập nhật gần nhất: ${fmtDateTime(cfg.lastUpdatedAt)} · Nguồn: ${esc(cfg.lastSource || "Mặc định")}</div>
+          <div class="ps-title">📊 Tra giá theo ngày &amp; Bảng giá chuẩn ${badgeHtml}</div>
+          <div class="ps-sub">Cập nhật gần nhất: ${fmtDateTime(meta.lastUpdatedAt)} · Nguồn: ${esc(meta.lastSource || "Mặc định")}</div>
         </div>
-        <div class="ps-head-actions">
-          ${cfg.sheetCsvUrl ? `<button type="button" id="ps-quick-sync" class="btn btn-soft btn-sm" ${PriceState.isSyncing ? "disabled" : ""}>🔄 Kéo giá mới</button>` : ""}
-          <button type="button" id="ps-toggle-btn" class="btn btn-primary btn-sm">
-            ${PriceState.expanded ? "Thu gọn ▲" : "Mở bảng giá ▼"}
-          </button>
-        </div>
+        <button type="button" id="ps-toggle-btn" class="btn btn-primary btn-sm">
+          ${PriceState.expanded ? "Thu gọn ▲" : "Mở bảng tra giá ▼"}
+        </button>
       </div>
       ${bodyHtml}
     `;
@@ -782,13 +909,18 @@
     card.addEventListener("click", async (e) => {
       if (e.target.closest("#ps-toggle-btn")) {
         PriceState.expanded = !PriceState.expanded;
-        if (PriceState.expanded && PriceState.activeSubTab === "actual") await loadActualExpensesForActiveTrip();
+        if (PriceState.expanded) {
+          syncDatesFromActiveTrip(false);
+          if (PriceState.activeSubTab === "actual") await loadActualExpensesForActiveTrip();
+        }
         renderPriceWidget();
         return;
       }
 
-      if (e.target.closest("#ps-quick-sync") || e.target.closest("#ps-sync-now-btn")) {
-        syncPricesFromGoogleSheet(false);
+      if (e.target.closest("#ps-sync-trip-dates")) {
+        syncDatesFromActiveTrip(true);
+        renderPriceWidget();
+        toast(`Đã nạp đúng ngày ${fmtDDMM(PriceState.startDate)} → ${fmtDDMM(PriceState.endDate)} từ chuyến đi! 📅`, "success");
         return;
       }
 
@@ -812,7 +944,6 @@
         const item = PriceState.prices[PriceState.selectedDestId];
         if (!ab || !item) return;
 
-        // Ưu tiên số liệu Thực chi; hạng mục nào chưa ghi thực chi thì lấy từ Dự kiến đã ghi
         const src = ab.act.total > 0 ? ab.act : ab.est;
         if (src.transport > 0) item.transport2 = Math.round(src.transport);
         if (src.room > 0) item.roomPerNight = Math.round(src.room / Math.max(1, ab.nights));
@@ -824,24 +955,26 @@
         PriceState.activeSubTab = "catalog";
         renderPriceWidget();
         toast(`Đã cập nhật đơn giá vào bảng giá chuẩn ${item.name}! 💙`, "success");
-        return;
-      }
-
-      if (e.target.closest("#ps-copy-csv-btn")) {
-        const csv = buildSampleCsvTemplate();
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(csv).then(() => toast("Đã copy bảng mẫu CSV (15 tỉnh) — dán vào ô A1 trên Google Sheets nhé!", "success"));
-        }
       }
     });
 
     card.addEventListener("change", (e) => {
       if (e.target && e.target.id === "ps-dest-sel") {
         PriceState.selectedDestId = e.target.value;
-        PriceState.daysOverride = PriceState.prices[PriceState.selectedDestId]?.days || 3;
         renderPriceWidget();
-      } else if (e.target && e.target.id === "ps-days-sel") {
-        PriceState.daysOverride = Number(e.target.value) || 3;
+      } else if (e.target && e.target.id === "ps-start-date") {
+        const val = e.target.value;
+        if (!val) return;
+        const prevDays = getActiveDaysCount();
+        PriceState.startDate = val;
+        if (!PriceState.endDate || PriceState.endDate < val) {
+          PriceState.endDate = addDaysToIso(val, Math.max(1, prevDays - 1));
+        }
+        renderPriceWidget();
+      } else if (e.target && e.target.id === "ps-end-date") {
+        const val = e.target.value;
+        if (!val) return;
+        PriceState.endDate = val < PriceState.startDate ? PriceState.startDate : val;
         renderPriceWidget();
       } else if (e.target && e.target.id === "ps-cap-input") {
         PriceState.targetCap = Math.max(500000, Number(e.target.value) || 6000000);
@@ -854,44 +987,41 @@
         e.preventDefault();
         const item = PriceState.prices[PriceState.selectedDestId];
         if (!item) return;
-        item.days = PriceState.daysOverride || item.days;
+        item.days = getActiveDaysCount();
         item.transport2 = Math.max(0, Number(document.getElementById("ps-in-transport").value) || 0);
         item.roomPerNight = Math.max(0, Number(document.getElementById("ps-in-room").value) || 0);
         item.bikePerDay = Math.max(0, Number(document.getElementById("ps-in-bike").value) || 0);
         item.foodPerDay = Math.max(0, Number(document.getElementById("ps-in-food").value) || 0);
         item.tickets2 = Math.max(0, Number(document.getElementById("ps-in-tickets").value) || 0);
         item.note = (document.getElementById("ps-in-note").value || "").trim();
-        await saveCatalogEverywhere(`Rà giá ${item.name}`);
+        await saveCatalogEverywhere(`Rà giá ${item.name} (${fmtDDMM(PriceState.startDate)}–${fmtDDMM(PriceState.endDate)})`);
         renderPriceWidget();
-        toast(`Đã lưu bảng giá ${item.name} mới lên Firebase! 💰`, "success");
-      } else if (e.target && e.target.id === "ps-sync-cfg-form") {
-        e.preventDefault();
-        PriceState.config.sheetCsvUrl = (document.getElementById("ps-sheet-url").value || "").trim();
-        PriceState.config.cycleDays = Number(document.getElementById("ps-cycle-days").value) || 4;
-        await saveCatalogEverywhere(PriceState.config.lastSource || "Cập nhật cấu hình đồng bộ");
-        renderPriceWidget();
-        toast(`Đã lưu chu kỳ tự đồng bộ mỗi ${PriceState.config.cycleDays} ngày! 🔗`, "success");
-        if (PriceState.config.sheetCsvUrl) syncPricesFromGoogleSheet(false);
+        toast(`Đã lưu bảng giá ${item.name} mới lên Firebase (đồng bộ 2 máy)! 💰`, "success");
       }
     });
   }
 
-  // Tự động cập nhật bảng Đối chiếu thực chi mỗi khi đổi chuyến hoặc sửa số tiền ở Tab Chi phí
   function installBudgetSyncHooks() {
     if (typeof window.renderBudgetView === "function" && !window._priceSyncBudgetWrapped) {
       window._priceSyncBudgetWrapped = true;
       const _orig = window.renderBudgetView;
       window.renderBudgetView = function () {
         _orig();
+        syncDatesFromActiveTrip(false);
         if (PriceState.expanded && PriceState.activeSubTab === "actual") {
           loadActualExpensesForActiveTrip().then(() => renderPriceWidget());
+        } else if (PriceState.expanded) {
+          renderPriceWidget();
         }
       };
     }
 
     document.getElementById("budget-trip-select")?.addEventListener("change", () => {
+      syncDatesFromActiveTrip(true);
       if (PriceState.expanded && PriceState.activeSubTab === "actual") {
         loadActualExpensesForActiveTrip().then(() => renderPriceWidget());
+      } else {
+        renderPriceWidget();
       }
     });
   }
