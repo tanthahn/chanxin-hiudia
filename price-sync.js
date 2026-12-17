@@ -1,16 +1,15 @@
 // =========================================================
-// QUẢN LÝ BẢNG GIÁ CHUẨN & ĐỒNG BỘ CHI PHÍ ĐỊNH KỲ (price-sync.js v1)
-// - Gắn gọn trong Tab Chi phí (không đụng app.js hay budget-planner.js)
-// - Hỗ trợ tự động kéo giá từ Google Sheet (CSV) theo chu kỳ 3 / 4 / 7 ngày
-// - Cho chỉnh trực tiếp đơn giá 12 tỉnh, tính tổng 2 người & so với mốc 6tr
-// - Đối chiếu Dự trù vs Thực chi từ dữ liệu Firestore của chuyến đang mở
+// QUẢN LÝ BẢNG GIÁ CHUẨN & ĐỒNG BỘ CHI PHÍ ĐỊNH KỲ (price-sync.js v2)
+// - Đọc trực tiếp từ BudgetState.expenses (actual / estimated) đúng chuẩn budget.js
+// - Phân loại chuẩn đủ 6 mã hạng mục (transport, rental, homestay, food, ticket, other)
+// - Tự bắt đúng chuyến đang chọn ở bộ lọc #budget-trip-select bên Tab Chi phí
+// - Mở rộng đủ 15 tỉnh thành (thêm Măng Đen, Sa Pa, Hà Nội) + xuất window.PriceCatalogAPI
 // =========================================================
 
 (() => {
-  const LOCAL_CATALOG_KEY = "cx_hd_price_catalog_v1";
+  const LOCAL_CATALOG_KEY = "cx_hd_price_catalog_v2";
   const LOCAL_CFG_KEY = "cx_hd_price_sync_cfg_v1";
 
-  // Bảng giá tham khảo mặc định cho 2 người (xuất phát từ TP.HCM)
   const DEFAULT_PRICES = {
     dalat: {
       id: "dalat", name: "Đà Lạt", days: 3,
@@ -67,10 +66,25 @@
       transport2: 1350000, roomPerNight: 480000, bikePerDay: 140000, foodPerDay: 380000, tickets2: 500000,
       note: "Xe giường nằm / Tàu + Tuyến Bắc & Nam Tuy Hòa"
     },
+    mangden: {
+      id: "mangden", name: "Măng Đen", days: 3,
+      transport2: 1500000, roomPerNight: 550000, bikePerDay: 140000, foodPerDay: 420000, tickets2: 300000,
+      note: "Xe giường nằm TP.HCM – Kon Tum + Gà nướng cơm lam"
+    },
     ninhbinh: {
       id: "ninhbinh", name: "Ninh Bình", days: 3,
       transport2: 3400000, roomPerNight: 550000, bikePerDay: 140000, foodPerDay: 450000, tickets2: 900000,
       note: "Bay Hà Nội + Limousine Ninh Bình + Thuyền Tràng An"
+    },
+    hanoi: {
+      id: "hanoi", name: "Hà Nội", days: 3,
+      transport2: 5400000, roomPerNight: 650000, bikePerDay: 150000, foodPerDay: 550000, tickets2: 400000,
+      note: "Bay khứ hồi TP.HCM – Nội Bài + Foodtour Phố Cổ"
+    },
+    sapa: {
+      id: "sapa", name: "Sa Pa", days: 3,
+      transport2: 6800000, roomPerNight: 700000, bikePerDay: 160000, foodPerDay: 600000, tickets2: 1800000,
+      note: "Bay Nội Bài + Xe cabin Sa Pa + Fansipan / Tả Van"
     }
   };
 
@@ -83,7 +97,7 @@
     prices: JSON.parse(JSON.stringify(DEFAULT_PRICES)),
     config: {
       sheetCsvUrl: "",
-      cycleDays: 4, // Chu kỳ kiểm tra / nhắc rà giá: 3, 4 hoặc 7 ngày
+      cycleDays: 4,
       lastUpdatedAt: 0,
       lastSource: "Mặc định"
     },
@@ -135,15 +149,23 @@
     if (t.includes("huế") || t.includes("hue")) return "hue";
     if (t.includes("cần thơ") || t.includes("can tho")) return "cantho";
     if (t.includes("phú yên") || t.includes("phu yen") || t.includes("tuy hòa")) return "phuyen";
+    if (t.includes("măng đen") || t.includes("mang den") || t.includes("kon tum")) return "mangden";
     if (t.includes("ninh bình") || t.includes("ninh binh")) return "ninhbinh";
+    if (t.includes("hà nội") || t.includes("ha noi")) return "hanoi";
+    if (t.includes("sa pa") || t.includes("sapa")) return "sapa";
     return "dalat";
   }
 
-  function getActiveTrip() {
+  // Ưu tiên lấy đúng chuyến đang lọc bên Tab Chi phí (#budget-trip-select / BudgetState)
+  function getTargetBudgetTrip() {
     if (typeof AppState === "undefined" || !Array.isArray(AppState.trips) || AppState.trips.length === 0) return null;
+    if (typeof BudgetState !== "undefined" && BudgetState.selectedTripId && BudgetState.selectedTripId !== "ALL") {
+      const hitBudget = AppState.trips.find((t) => t.id === BudgetState.selectedTripId);
+      if (hitBudget) return hitBudget;
+    }
     if (AppState.selectedTripId) {
-      const hit = AppState.trips.find((t) => t.id === AppState.selectedTripId);
-      if (hit) return hit;
+      const hitApp = AppState.trips.find((t) => t.id === AppState.selectedTripId);
+      if (hitApp) return hitApp;
     }
     return AppState.trips[0];
   }
@@ -300,7 +322,7 @@
       const url = normalizeSheetCsvUrl(rawUrl);
       const sep = url.includes("?") ? "&" : "?";
       const res = await fetch(`${url}${sep}_t=${Date.now()}`);
-      if (!res.ok) throw new Error(`Không tải được bảng giá (HTTP ${res.status}). Hãy đảm bảo đã bật "Xuất bản lên web" hoặc chia sẻ công khai.`);
+      if (!res.ok) throw new Error(`Không tải được bảng giá (HTTP ${res.status}). Hãy đảm bảo đã bật "Xuất bản lên web".`);
 
       const csvText = await res.text();
       if (csvText.trim().startsWith("<!DOCTYPE") || csvText.trim().startsWith("<html")) {
@@ -362,54 +384,81 @@
   }
 
   // =========================================================
-  // 2. ĐỌC CHI TIÊU THỰC TẾ CỦA CHUYẾN ĐANG MỞ ĐỂ ĐỐI CHIẾU
+  // 2. ĐỌC CHI TIÊU THỰC TẾ ĐÚNG CHUẨN budget.js (actual / estimated / rental)
   // =========================================================
 
+  function mapExpenseBucket(ex) {
+    switch (ex.category) {
+      case "transport": return "transport";
+      case "rental": return "bike";
+      case "homestay": return "room";
+      case "food": return "food";
+      case "ticket": return "tickets";
+      case "other": return "other";
+      default: {
+        const text = `${ex.category || ""} ${ex.name || ""} ${ex.title || ""}`.toLowerCase();
+        if (text.match(/homestay|hotel|khách sạn|phòng/)) return "room";
+        if (text.match(/thuê xe|xăng|xe máy|rental|bike/)) return "bike";
+        if (text.match(/vé xe|tàu|máy bay|limousine|transport|di chuyển/)) return "transport";
+        if (text.match(/ăn|uống|lẩu|nướng|cafe|cà phê|hải sản|food/)) return "food";
+        if (text.match(/vé|tour|cáp treo|cano|tắm bùn|ticket/)) return "tickets";
+        return "other";
+      }
+    }
+  }
+
   async function loadActualExpensesForActiveTrip() {
-    const trip = getActiveTrip();
-    if (!trip || typeof db === "undefined" || !db) {
+    const trip = getTargetBudgetTrip();
+    if (!trip) {
       PriceState.actualBreakdown = null;
       PriceState.actualTripName = "";
       return;
     }
 
     PriceState.actualTripName = trip.name || trip.destination || "Chuyến hiện tại";
-    const destId = detectDestId(`${trip.destination || ""} ${trip.name || ""}`);
-    PriceState.selectedDestId = destId;
+    PriceState.selectedDestId = detectDestId(`${trip.destination || ""} ${trip.name || ""}`);
 
     let docs = [];
-    try {
-      const subSnap = await db.collection("trips").doc(trip.id).collection("expenses").get();
-      docs = subSnap.docs.map((d) => d.data() || {});
-    } catch (e) {}
-
-    if (docs.length === 0) {
+    if (typeof BudgetState !== "undefined" && Array.isArray(BudgetState.expenses)) {
+      docs = BudgetState.expenses.filter((e) => e.tripId === trip.id);
+    } else if (typeof db !== "undefined" && db) {
       try {
         const topSnap = await db.collection("expenses").where("tripId", "==", trip.id).get();
         docs = topSnap.docs.map((d) => d.data() || {});
       } catch (e) {}
     }
 
-    const sums = { transport: 0, room: 0, bike: 0, food: 0, tickets: 0, other: 0, total: 0, count: docs.length };
+    const est = { transport: 0, room: 0, bike: 0, food: 0, tickets: 0, other: 0, total: 0 };
+    const act = { transport: 0, room: 0, bike: 0, food: 0, tickets: 0, other: 0, total: 0 };
+
     docs.forEach((ex) => {
-      const amt = Number(ex.amount || ex.cost || 0) || 0;
-      if (amt <= 0) return;
-      sums.total += amt;
-      const cat = `${ex.category || ""} ${ex.title || ""} ${ex.name || ""}`.toLowerCase();
-      if (cat.match(/homestay|hotel|khách sạn|phòng|lưu trú|accommodation|lodging/)) sums.room += amt;
-      else if (cat.match(/thuê xe|xăng|xe máy|bike/)) sums.bike += amt;
-      else if (cat.match(/vé xe|tàu|máy bay|bay|limousine|transport|di chuyển|grab|taxi/)) sums.transport += amt;
-      else if (cat.match(/ăn|uống|lẩu|nướng|cafe|cà phê|bún|phở|hải sản|food|drink|quán/)) sums.food += amt;
-      else if (cat.match(/vé|tour|cáp treo|cano|tắm bùn|ticket|vui chơi|tham quan/)) sums.tickets += amt;
-      else sums.other += amt;
+      const bucket = mapExpenseBucket(ex);
+      const estVal = Math.max(0, Math.round(Number(ex.estimated) || 0));
+      const actVal = Math.max(0, Math.round(Number(ex.actual) || 0));
+      if (estVal > 0) {
+        est[bucket] += estVal;
+        est.total += estVal;
+      }
+      if (actVal > 0) {
+        act[bucket] += actVal;
+        act.total += actVal;
+      }
     });
 
-    const dates = typeof getDateRange === "function" && trip.startDate && trip.endDate
-      ? getDateRange(trip.startDate, trip.endDate)
-      : [trip.startDate];
-    sums.days = Math.max(1, dates.length);
-    sums.nights = Math.max(1, sums.days - 1);
-    PriceState.actualBreakdown = sums;
+    const dates =
+      typeof getDateRange === "function" && trip.startDate && trip.endDate
+        ? getDateRange(trip.startDate, trip.endDate)
+        : [trip.startDate];
+    const days = Math.max(1, dates.length);
+    const nights = Math.max(1, days - 1);
+
+    PriceState.actualBreakdown = {
+      est,
+      act,
+      count: docs.length,
+      days,
+      nights
+    };
   }
 
   function buildSampleCsvTemplate() {
@@ -425,9 +474,9 @@
   // =========================================================
 
   function injectPriceStyles() {
-    if (document.getElementById("price-sync-v1-styles")) return;
+    if (document.getElementById("price-sync-v2-styles")) return;
     const style = document.createElement("style");
-    style.id = "price-sync-v1-styles";
+    style.id = "price-sync-v2-styles";
     style.textContent = `
       #ps-card {
         margin-bottom: 16px;
@@ -437,14 +486,7 @@
         background: linear-gradient(135deg, #f3f9ff 0%, #ffffff 100%);
       }
 
-      .ps-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        flex-wrap: wrap;
-      }
-
+      .ps-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
       .ps-head-left { display: flex; flex-direction: column; gap: 4px; }
       .ps-title { font-family: 'Quicksand', sans-serif; font-size: 1.02rem; font-weight: 700; color: #0f2f54; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
       .ps-sub { font-size: 0.79rem; color: #52708f; font-weight: 700; }
@@ -454,7 +496,6 @@
       .ps-badge.stale { background: #fef3c7; color: #b45309; }
 
       .ps-head-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-
       .ps-body { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #c6e0fb; display: flex; flex-direction: column; gap: 12px; }
 
       .ps-subtabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #eaf4fe; padding: 4px; border-radius: 12px; border: 1px solid #d1e6fb; }
@@ -492,10 +533,12 @@
       }
       .ps-check-a:hover { background: #1d84ec; border-color: #1d84ec; color: #fff; }
 
+      .ps-table-wrap { overflow-x: auto; }
       .ps-compare-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; background: #fff; border-radius: 11px; overflow: hidden; border: 1px solid #d7e8fb; }
       .ps-compare-table th, .ps-compare-table td { padding: 8px 10px; border-bottom: 1px solid #e6f0fb; text-align: left; }
-      .ps-compare-table th { background: #edf6ff; color: #124a87; font-weight: 800; }
-      .ps-compare-table td:nth-child(2), .ps-compare-table td:nth-child(3) { text-align: right; font-weight: 700; }
+      .ps-compare-table th { background: #edf6ff; color: #124a87; font-weight: 800; white-space: nowrap; }
+      .ps-compare-table td:nth-child(n+2), .ps-compare-table th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+      .ps-compare-table td:nth-child(n+2) { font-weight: 700; }
 
       .ps-note { font-size: 0.77rem; color: #52708f; line-height: 1.48; }
 
@@ -504,7 +547,6 @@
         .ps-edit-grid { grid-template-columns: 1fr; }
       }
 
-      /* Dark Mode */
       html.dark-mode #ps-card { background: #182b47 !important; border-color: #29466e !important; color: #e2eeff !important; }
       html.dark-mode .ps-title { color: #f0f7ff !important; }
       html.dark-mode .ps-sub, html.dark-mode .ps-note { color: #a6bdd6 !important; }
@@ -513,27 +555,13 @@
       html.dark-mode .ps-summary-box, html.dark-mode .ps-compare-table, html.dark-mode .ps-check-a { background: #132238 !important; border-color: #264166 !important; color: #e2eeff !important; }
       html.dark-mode .ps-compare-table th { background: #1c3354 !important; color: #93c5fd !important; }
       html.dark-mode .ps-compare-table td { border-color: #22395c !important; }
+      html.dark-mode .ps-total-num { color: #7dd3fc !important; }
     `;
     document.head.appendChild(style);
   }
 
-  function findBudgetTabPanel() {
-    const byId =
-      document.getElementById("tab-budget") ||
-      document.getElementById("tab-expenses") ||
-      document.getElementById("tab-costs") ||
-      document.getElementById("tab-finance");
-    if (byId) return byId;
-
-    const btn = Array.from(document.querySelectorAll(".tab-btn")).find((b) =>
-      (b.textContent || "").toLowerCase().includes("chi phí")
-    );
-    if (btn && btn.dataset.tab) return document.getElementById(`tab-${btn.dataset.tab}`);
-    return null;
-  }
-
   function mountPriceWidget() {
-    const panel = findBudgetTabPanel();
+    const panel = document.getElementById("tab-budget");
     if (!panel) return;
     let card = document.getElementById("ps-card");
     if (!card) {
@@ -554,6 +582,7 @@
     const cycle = Math.max(1, Number(cfg.cycleDays) || 4);
     const ageDays = daysSince(cfg.lastUpdatedAt);
     const isStale = ageDays >= cycle;
+    const totalProvinces = Object.keys(PriceState.prices).length;
 
     const badgeHtml = !cfg.lastUpdatedAt
       ? `<span class="ps-badge stale">Chưa rà giá thực tế</span>`
@@ -644,28 +673,43 @@
           innerTabHtml = `
             <div class="ps-note">
               Chuyến <strong>${esc(PriceState.actualTripName || "hiện tại")}</strong> chưa có khoản chi nào trong Tab Chi phí để đối chiếu.
-              Khi bạn ghi chi tiêu thực tế ở bên dưới, mục này sẽ tự tổng hợp và cho phép cập nhật thành đơn giá chuẩn cho các chuyến sau.
+              Khi bạn ghi chi tiêu ở bên dưới (hoặc chọn chuyến khác ở ô lọc chuyến đi), bảng này sẽ tự tổng hợp ngay.
             </div>
-            <div><button type="button" id="ps-reload-actual" class="btn btn-soft btn-sm">🔄 Đọc lại khoản chi thực tế</button></div>
+            <div><button type="button" id="ps-reload-actual" class="btn btn-soft btn-sm">🔄 Quét lại khoản chi</button></div>
           `;
         } else {
           const refCalc = computeTotalForItem(item, ab.days);
+          const hasActual = ab.act.total > 0;
           innerTabHtml = `
-            <div class="ps-note">Đang đối chiếu chuyến <strong>${esc(PriceState.actualTripName)}</strong> (${ab.count} khoản chi · ${ab.days} ngày) với bảng giá chuẩn <strong>${esc(item.name)}</strong>:</div>
-            <table class="ps-compare-table">
-              <thead><tr><th>Hạng mục</th><th>Giá chuẩn (${ab.days}N)</th><th>Thực chi đã ghi</th></tr></thead>
-              <tbody>
-                <tr><td>🚌 Di chuyển</td><td>${fmtVnd(refCalc.transport)}</td><td>${fmtVnd(ab.transport)}</td></tr>
-                <tr><td>🏠 Homestay / Phòng</td><td>${fmtVnd(refCalc.room)}</td><td>${fmtVnd(ab.room)}</td></tr>
-                <tr><td>🛵 Xe máy + Xăng</td><td>${fmtVnd(refCalc.bike)}</td><td>${fmtVnd(ab.bike)}</td></tr>
-                <tr><td>🍜 Ăn uống + Cà phê</td><td>${fmtVnd(refCalc.food)}</td><td>${fmtVnd(ab.food)}</td></tr>
-                <tr><td>🎟️ Vé chơi / Tour / Khác</td><td>${fmtVnd(refCalc.tickets)}</td><td>${fmtVnd(ab.tickets + ab.other)}</td></tr>
-                <tr><td><strong>Tổng cộng</strong></td><td><strong>${fmtVnd(refCalc.total)}</strong></td><td><strong>${fmtVnd(ab.total)}</strong></td></tr>
-              </tbody>
-            </table>
+            <div class="ps-note">
+              Đang đối chiếu chuyến <strong>${esc(PriceState.actualTripName)}</strong> (${ab.count} khoản chi · ${ab.days} ngày) với bảng giá chuẩn <strong>${esc(item.name)}</strong>:
+            </div>
+            <div class="ps-table-wrap">
+              <table class="ps-compare-table">
+                <thead>
+                  <tr>
+                    <th>Hạng mục</th>
+                    <th>Giá chuẩn (${ab.days}N)</th>
+                    <th>Dự kiến bạn ghi</th>
+                    <th>Thực chi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>🚌 Di chuyển</td><td>${fmtVnd(refCalc.transport)}</td><td>${fmtVnd(ab.est.transport)}</td><td>${fmtVnd(ab.act.transport)}</td></tr>
+                  <tr><td>🏠 Homestay / Phòng</td><td>${fmtVnd(refCalc.room)}</td><td>${fmtVnd(ab.est.room)}</td><td>${fmtVnd(ab.act.room)}</td></tr>
+                  <tr><td>🛵 Thuê xe + Xăng</td><td>${fmtVnd(refCalc.bike)}</td><td>${fmtVnd(ab.est.bike)}</td><td>${fmtVnd(ab.act.bike)}</td></tr>
+                  <tr><td>🍜 Ăn uống + Cà phê</td><td>${fmtVnd(refCalc.food)}</td><td>${fmtVnd(ab.est.food)}</td><td>${fmtVnd(ab.act.food)}</td></tr>
+                  <tr><td>🎟️ Vé chơi / Tour / Khác</td><td>${fmtVnd(refCalc.tickets)}</td><td>${fmtVnd(ab.est.tickets + ab.est.other)}</td><td>${fmtVnd(ab.act.tickets + ab.act.other)}</td></tr>
+                  <tr><td><strong>Tổng cộng</strong></td><td><strong>${fmtVnd(refCalc.total)}</strong></td><td><strong>${fmtVnd(ab.est.total)}</strong></td><td><strong>${fmtVnd(ab.act.total)}</strong></td></tr>
+                </tbody>
+              </table>
+            </div>
+            ${!hasActual ? `<div class="ps-note">💡 Bạn mới nhập cột <strong>Dự kiến</strong> (chưa ghi số tiền ở cột <strong>Thực tế</strong> bên dưới) — bấm nút áp sẽ lấy theo cột Dự kiến nếu cột Thực chi đang bằng 0.</div>` : ""}
             <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <button type="button" id="ps-reload-actual" class="btn btn-soft btn-sm">🔄 Quét lại khoản chi</button>
-              <button type="button" id="ps-apply-actual-btn" class="btn btn-primary btn-sm">⚡ Áp mức thực chi làm giá chuẩn ${esc(item.name)}</button>
+              <button type="button" id="ps-apply-actual-btn" class="btn btn-primary btn-sm">
+                ⚡ Áp ${hasActual ? "mức thực chi" : "mức dự kiến đã ghi"} làm giá chuẩn ${esc(item.name)}
+              </button>
             </div>
           `;
         }
@@ -674,7 +718,7 @@
           <div class="ps-note">
             <strong>Cơ chế tự đồng bộ 3–7 ngày qua Google Sheet:</strong>
             Tạo 1 file Google Sheets dán bảng mẫu bên dưới → vào <strong>Tệp → Chia sẻ → Xuất bản lên web → Chọn CSV</strong> → dán link vào đây.
-            Mỗi khi mở web và đủ chu kỳ <strong>${cycle} ngày</strong>, cả Laptop và Poco X8 Pro tự kéo bảng giá mới nhất về!
+            Mỗi khi mở web và đủ chu kỳ <strong>${cycle} ngày</strong>, cả Laptop và điện thoại tự kéo bảng giá mới nhất về!
           </div>
           <form id="ps-sync-cfg-form" class="ps-edit-grid">
             <div class="ps-field span-2">
@@ -705,7 +749,7 @@
       bodyHtml = `
         <div class="ps-body">
           <div class="ps-subtabs">
-            <button type="button" class="ps-subtab ${PriceState.activeSubTab === "catalog" ? "active" : ""}" data-ps-tab="catalog">💰 Bảng giá chuẩn 12 tỉnh</button>
+            <button type="button" class="ps-subtab ${PriceState.activeSubTab === "catalog" ? "active" : ""}" data-ps-tab="catalog">💰 Bảng giá chuẩn (${totalProvinces} tỉnh)</button>
             <button type="button" class="ps-subtab ${PriceState.activeSubTab === "actual" ? "active" : ""}" data-ps-tab="actual">📈 Đối chiếu thực chi</button>
             <button type="button" class="ps-subtab ${PriceState.activeSubTab === "sync" ? "active" : ""}" data-ps-tab="sync">🔗 Tự đồng bộ 3–7 ngày</button>
           </div>
@@ -767,22 +811,26 @@
         const ab = PriceState.actualBreakdown;
         const item = PriceState.prices[PriceState.selectedDestId];
         if (!ab || !item) return;
-        if (ab.transport > 0) item.transport2 = Math.round(ab.transport);
-        if (ab.room > 0) item.roomPerNight = Math.round(ab.room / Math.max(1, ab.nights));
-        if (ab.bike > 0) item.bikePerDay = Math.round(ab.bike / Math.max(1, ab.days));
-        if (ab.food > 0) item.foodPerDay = Math.round(ab.food / Math.max(1, ab.days));
-        if (ab.tickets + ab.other > 0) item.tickets2 = Math.round(ab.tickets + ab.other);
-        await saveCatalogEverywhere(`Thực chi chuyến ${PriceState.actualTripName}`);
+
+        // Ưu tiên số liệu Thực chi; hạng mục nào chưa ghi thực chi thì lấy từ Dự kiến đã ghi
+        const src = ab.act.total > 0 ? ab.act : ab.est;
+        if (src.transport > 0) item.transport2 = Math.round(src.transport);
+        if (src.room > 0) item.roomPerNight = Math.round(src.room / Math.max(1, ab.nights));
+        if (src.bike > 0) item.bikePerDay = Math.round(src.bike / Math.max(1, ab.days));
+        if (src.food > 0) item.foodPerDay = Math.round(src.food / Math.max(1, ab.days));
+        if (src.tickets + src.other > 0) item.tickets2 = Math.round(src.tickets + src.other);
+
+        await saveCatalogEverywhere(`${ab.act.total > 0 ? "Thực chi" : "Dự kiến"} chuyến ${PriceState.actualTripName}`);
         PriceState.activeSubTab = "catalog";
         renderPriceWidget();
-        toast(`Đã cập nhật đơn giá thực tế vào bảng giá ${item.name}! 💙`, "success");
+        toast(`Đã cập nhật đơn giá vào bảng giá chuẩn ${item.name}! 💙`, "success");
         return;
       }
 
       if (e.target.closest("#ps-copy-csv-btn")) {
         const csv = buildSampleCsvTemplate();
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(csv).then(() => toast("Đã copy bảng mẫu CSV — dán vào ô A1 trên Google Sheets nhé!", "success"));
+          navigator.clipboard.writeText(csv).then(() => toast("Đã copy bảng mẫu CSV (15 tỉnh) — dán vào ô A1 trên Google Sheets nhé!", "success"));
         }
       }
     });
@@ -828,11 +876,37 @@
     });
   }
 
+  // Tự động cập nhật bảng Đối chiếu thực chi mỗi khi đổi chuyến hoặc sửa số tiền ở Tab Chi phí
+  function installBudgetSyncHooks() {
+    if (typeof window.renderBudgetView === "function" && !window._priceSyncBudgetWrapped) {
+      window._priceSyncBudgetWrapped = true;
+      const _orig = window.renderBudgetView;
+      window.renderBudgetView = function () {
+        _orig();
+        if (PriceState.expanded && PriceState.activeSubTab === "actual") {
+          loadActualExpensesForActiveTrip().then(() => renderPriceWidget());
+        }
+      };
+    }
+
+    document.getElementById("budget-trip-select")?.addEventListener("change", () => {
+      if (PriceState.expanded && PriceState.activeSubTab === "actual") {
+        loadActualExpensesForActiveTrip().then(() => renderPriceWidget());
+      }
+    });
+  }
+
+  window.PriceCatalogAPI = {
+    getAll: () => PriceState.prices,
+    getById: (id) => PriceState.prices[id] || null
+  };
+
   document.addEventListener("DOMContentLoaded", () => {
     injectPriceStyles();
     loadLocalData();
     mountPriceWidget();
-    setTimeout(mountPriceWidget, 650);
+    installBudgetSyncHooks();
+    setTimeout(mountPriceWidget, 500);
 
     if (typeof auth !== "undefined" && auth) {
       auth.onAuthStateChanged((user) => {
