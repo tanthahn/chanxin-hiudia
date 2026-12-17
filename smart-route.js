@@ -1,11 +1,9 @@
 // =========================================================
-// KHO TUYẾN ĐƯỜNG ĐA DẠNG & LỘ TRÌNH TỪ HOMESTAY (smart-route.js v4)
-// - Gỡ bỏ hoàn toàn khung cuộn kép + lặp danh sách trong "Gợi ý theo ngày"
-// - Giao diện 2 tab sạch gọn: (1) Chọn tuyến & Hoạt động · (2) Homestay & Tìm quán gần
-// - Đọc hoạt động đang có từ Firestore để đánh dấu "✓ Đã có ở Ngày X" (chống trùng ngày)
-// - 13 tỉnh du lịch · ~200 điểm chia cung đường địa lý rõ ràng, cảnh báo ngược hướng
-// - Khóa tọa độ Homestay chống lệch GPS TP.HCM + Vẽ lộ trình đúng thứ tự giờ sớm -> muộn
-// - Tương thích đầy đủ Dark Mode (trip-pro.js v2) & sửa link TikTok chuẩn Laptop/Android
+// KHO TUYẾN ĐƯỜNG ĐA DẠNG & LỘ TRÌNH TỪ HOMESTAY (smart-route.js v5)
+// - Sửa dứt điểm lỗi lệch ID loại trừ (#places-grid, #expenses-list) tránh ẩn nhầm thẻ lưu
+// - Mở rộng đủ 15 tỉnh du lịch (~225 điểm) — bổ sung Sa Pa & Hà Nội đồng bộ toàn web
+// - Đọc trực tiếp AppState.activities để đánh dấu "✓ Đã có ở Ngày X" tức thì, giảm lượt đọc Firestore
+// - Phủ đầy đủ Dark Mode cho toàn bộ nút lọc cung đường, nút Maps/TikTok & thanh cảnh báo
 // =========================================================
 
 (() => {
@@ -19,7 +17,7 @@
     play: "🎢 Trải nghiệm"
   };
 
-  // 13 điểm đến du lịch · ~200 điểm thực tế gom theo CUNG ĐƯỜNG ĐỊA LÝ
+  // 15 điểm đến du lịch · ~225 điểm thực tế gom theo CUNG ĐƯỜNG ĐỊA LÝ
   const ROUTE_CATALOG = {
     dalat: {
       id: "dalat",
@@ -34,7 +32,6 @@
         { id: "north", name: "Cung Bắc · Langbiang / Suối Vàng", axis: "north", lat: 12.0185, lng: 108.4310 }
       ],
       items: [
-        // Trung tâm (9)
         { id: "dl1", zone: "center", slot: "Sáng", time: "07:00", type: "eat", name: "Bánh căn Nhà Chung / Tăng Bạt Hổ", query: "Bánh căn Nhà Chung Đà Lạt", tip: "Đi trước 8h30 đỡ chờ bàn, chấm xíu mại nóng" },
         { id: "dl2", zone: "center", slot: "Sáng", time: "07:45", type: "eat", name: "Bánh mì xíu mại Hoàng Diệu", query: "Bánh mì xíu mại Hoàng Diệu Đà Lạt", tip: "Bữa sáng nóng hổi vừa xuống xe đêm" },
         { id: "dl3", zone: "center", slot: "Sáng", time: "08:30", type: "eat", name: "Bánh ướt lòng gà Long / Trang", query: "Bánh ướt lòng gà Long Đà Lạt", tip: "Đặc sản Đà Lạt dễ ăn sáng hoặc xế chiều" },
@@ -44,7 +41,6 @@
         { id: "dl7", zone: "center", slot: "Chiều", time: "16:45", type: "play", name: "Quảng trường Lâm Viên & Đạp vịt Hồ Xuân Hương", query: "Quảng trường Lâm Viên Đà Lạt", tip: "Mát dịu nhất lúc hoàng hôn" },
         { id: "dl8", zone: "center", slot: "Tối", time: "18:30", type: "eat", name: "Lẩu gà lá é Tao Ngộ / Lẩu bò Ba Toa", query: "Lẩu gà lá é Tao Ngộ Đà Lạt", tip: "Đi trước 18h30 để đỡ xếp hàng cuối tuần" },
         { id: "dl9", zone: "center", slot: "Tối", time: "20:30", type: "play", name: "Chợ đêm Đà Lạt & Sữa đậu nành nóng", query: "Chợ đêm Đà Lạt", tip: "Hỏi giá trước khi ngồi ăn đồ nướng" },
-        // Cung Đông (8)
         { id: "dl10", zone: "east", slot: "Sáng", time: "04:45", type: "view", name: "Săn mây Đồi chè Cầu Đất & Đồi quạt gió", query: "Đồi chè Cầu Đất Đà Lạt", tip: "Xuất phát sớm 4h45, mang áo khoác dày & khăn" },
         { id: "dl11", zone: "east", slot: "Sáng", time: "08:00", type: "cafe", name: "Tiệm cà phê Bình Minh Ơi / Lời Của Gió", query: "Tiệm cà phê Bình Minh Ơi Đà Lạt", tip: "Cùng trục đường về từ Cầu Đất, nắng sớm rất đẹp" },
         { id: "dl12", zone: "east", slot: "Sáng", time: "10:00", type: "view", name: "Chùa Linh Phước (Chùa Ve Chai) Trại Mát", query: "Chùa Linh Phước Đà Lạt", tip: "Kiến trúc khảm mảnh sành ấn tượng" },
@@ -53,7 +49,6 @@
         { id: "dl15", zone: "east", slot: "Chiều", time: "16:15", type: "cafe", name: "Tiệm cà phê Cheo Veooo / Hoàng Hôn Chiều", query: "Cheo Veooo Đà Lạt", tip: "Ngắm nắng chiều xuyên đồi thông" },
         { id: "dl16", zone: "east", slot: "Chiều", time: "17:15", type: "view", name: "Ngắm hoàng hôn Xóm Lèo (Trại Mát)", query: "Xóm Lèo Đà Lạt", tip: "Thung lũng nhà kính lên đèn siêu lãng mạn" },
         { id: "dl17", zone: "east", slot: "Tối", time: "18:45", type: "eat", name: "Tiệm nướng Xóm Lèo / Nướng trong rừng", query: "Tiệm nướng Xóm Lèo Đà Lạt", tip: "Ăn BBQ ngay cung Đông khỏi chạy xa" },
-        // Cung Nam (7)
         { id: "dl18", zone: "south", slot: "Sáng", time: "08:00", type: "view", name: "Thiền Viện Trúc Lâm & Cáp treo Đồi Robin", query: "Thiền Viện Trúc Lâm Đà Lạt", tip: "Rừng thông xanh mát, yên tĩnh buổi sáng" },
         { id: "dl19", zone: "south", slot: "Sáng", time: "09:30", type: "play", name: "Chèo SUP / Chụp ảnh cầu gỗ Hồ Tuyền Lâm", query: "Hồ Tuyền Lâm Đà Lạt", tip: "Nước êm nhất 7h–10h sáng" },
         { id: "dl20", zone: "south", slot: "Trưa", time: "12:00", type: "eat", name: "Gà nướng cơm lam khu Hồ Tuyền Lâm", query: "Gà nướng cơm lam Hồ Tuyền Lâm Đà Lạt", tip: "Quán sân vườn mát mẻ ngay cạnh hồ" },
@@ -61,13 +56,11 @@
         { id: "dl22", zone: "south", slot: "Chiều", time: "15:30", type: "view", name: "Đường hầm Điêu Khắc & Hồ Vô Cực", query: "Đường hầm Điêu Khắc Đà Lạt", tip: "Cuối hồ Tuyền Lâm, đi chung trục cung Nam" },
         { id: "dl23", zone: "south", slot: "Chiều", time: "16:30", type: "cafe", name: "Cà phê Đợi Một Người / Bên Hồ Tuyền Lâm", query: "Đợi Một Người Cafe Đà Lạt", tip: "Ngôi nhà giữa hồ cực hợp cặp đôi" },
         { id: "dl24", zone: "south", slot: "Tối", time: "18:30", type: "eat", name: "Lẩu / Nướng ngói khu đầu Đèo Prenn (đường 3/4)", query: "Đường 3 Tháng 4 Đà Lạt", tip: "Tiện đường về từ cung Nam" },
-        // Cung Tây (5)
         { id: "dl25", zone: "west", slot: "Sáng", time: "08:30", type: "play", name: "Nông trại Cún Puppy Farm & Hái dâu tây", query: "Puppy Farm Đà Lạt", tip: "Đi sáng cún sung sức, có đường trượt phao" },
         { id: "dl26", zone: "west", slot: "Trưa", time: "11:00", type: "play", name: "Mongo Land Đà Lạt (Trượt phao & Thảo nguyên)", query: "Mongo Land Đà Lạt", tip: "Nhiều góc chụp Mông Cổ & thú cưng" },
         { id: "dl27", zone: "west", slot: "Chiều", time: "14:00", type: "cafe", name: "Mê Linh Coffee Garden (Đèo Tà Nung)", query: "Mê Linh Coffee Garden Đà Lạt", tip: "View hồ đập Cam Ly & đồi cà phê rộng" },
         { id: "dl28", zone: "west", slot: "Chiều", time: "15:30", type: "view", name: "Chuồn Chuồn Bistro / Hoa Sơn Điền Trang", query: "Chuồn Chuồn Bistro Đà Lạt", tip: "Cùng trục Tà Nung, tháp Vọng Cảnh đẹp" },
         { id: "dl29", zone: "west", slot: "Chiều", time: "16:45", type: "view", name: "Fresh Garden / Làng hoa Vạn Thành", query: "Fresh Garden Đà Lạt", tip: "Tiện ghé trên đường chạy về trung tâm" },
-        // Cung Bắc (5)
         { id: "dl30", zone: "north", slot: "Sáng", time: "07:30", type: "view", name: "Hồ Suối Vàng & Cây Thông Cô Đơn", query: "Hồ Suối Vàng Đà Lạt", tip: "Hợp đi sớm đón sương trên mặt hồ" },
         { id: "dl31", zone: "north", slot: "Sáng", time: "09:30", type: "play", name: "Núi Langbiang (Xe Jeep lên đỉnh Radar)", query: "Khu du lịch Langbiang Đà Lạt", tip: "Nhìn trọn toàn cảnh cao nguyên Lâm Viên" },
         { id: "dl32", zone: "north", slot: "Trưa", time: "12:00", type: "eat", name: "Cơm lam gà nướng Lạc Dương (chân Langbiang)", query: "Cơm lam gà nướng Langbiang Đà Lạt", tip: "Đậm vị núi rừng, giá mềm hơn trung tâm" },
@@ -88,7 +81,6 @@
         { id: "west", name: "Phía Tây · Chùa Thiên Mụ / Đồi Vọng Cảnh", axis: "west", lat: 16.4530, lng: 107.5450 }
       ],
       items: [
-        // Trung tâm (8)
         { id: "hu1", zone: "center", slot: "Sáng", time: "07:00", type: "eat", name: "Bún bò Huế Bà Tuyết / Mệ Kéo", query: "Bún bò Huế Bà Tuyết", tip: "Đậm vị ruốc Huế, nên đi sớm trước 8h30" },
         { id: "hu2", zone: "center", slot: "Sáng", time: "08:30", type: "view", name: "Đại Nội Huế (Hoàng Thành & Điện Kiến Trung)", query: "Đại Nội Huế", tip: "Mua vé tuyến Đại Nội + 2 Lăng tiết kiệm hơn mua lẻ" },
         { id: "hu3", zone: "center", slot: "Trưa", time: "11:30", type: "cafe", name: "Cà phê muối 142 Đặng Thái Thân", query: "Cà phê muối 142 Đặng Thái Thân Huế", tip: "Béo thơm chính gốc Huế, ngay sát cửa Đại Nội" },
@@ -97,17 +89,14 @@
         { id: "hu6", zone: "center", slot: "Chiều", time: "17:00", type: "view", name: "Cầu gỗ Lim, Cầu Trường Tiền & Chợ Đông Ba", query: "Cầu gỗ Lim Huế", tip: "Đi bộ dọc sông Hương gió cực mát" },
         { id: "hu7", zone: "center", slot: "Tối", time: "19:00", type: "eat", name: "Bánh bèo nậm lọc Bà Đỏ / Bánh khoái Lạc Thiện", query: "Bánh bèo Bà Đỏ Huế", tip: "Gọi mẹt tổng hợp để thử đủ các loại bánh Huế" },
         { id: "hu8", zone: "center", slot: "Tối", time: "20:30", type: "eat", name: "Chè Hẻm (Hùng Vương) & Phố đi bộ Nguyễn Đình Chiểu", query: "Chè Hẻm Huế", tip: "Nhớ thử chè bột lọc heo quay đặc trưng" },
-        // Phía Tây Nam (5)
         { id: "hu9", zone: "south", slot: "Sáng", time: "08:00", type: "view", name: "Làng hương Thủy Xuân (Check-in áo dài)", query: "Làng hương Thủy Xuân Huế", tip: "Đi sáng nắng đẹp, có chỗ cho thuê áo dài" },
         { id: "hu10", zone: "south", slot: "Sáng", time: "09:15", type: "view", name: "Lăng Tự Đức (Khiêm Lăng)", query: "Lăng Tự Đức Huế", tip: "Ngay sát Làng hương, hồ sen & rừng thông rất thơ" },
         { id: "hu11", zone: "south", slot: "Sáng", time: "10:45", type: "view", name: "Lăng Khải Định (Ứng Lăng)", query: "Lăng Khải Định Huế", tip: "Kiến trúc khảm sành sứ tinh xảo bậc nhất" },
         { id: "hu12", zone: "south", slot: "Trưa", time: "12:30", type: "eat", name: "Cơm niêu / Bánh ép Thuận An khu phía Nam", query: "Lăng Khải Định Huế", tip: "Nghỉ trưa tránh nắng rồi đi tiếp chiều" },
         { id: "hu13", zone: "south", slot: "Chiều", time: "15:00", type: "view", name: "Đồi Thiên An & Công viên Hồ Thủy Tiên", query: "Đồi Thiên An Huế", tip: "Rừng thông giống Đà Lạt thu nhỏ ngay gần Lăng Khải Định" },
-        // Phía Tây (3)
         { id: "hu14", zone: "west", slot: "Chiều", time: "15:00", type: "view", name: "Nhà vườn An Hiên & Chùa Thiên Mụ", query: "Chùa Thiên Mụ Huế", tip: "Biểu tượng xứ Huế nằm bên bờ Bắc sông Hương" },
         { id: "hu15", zone: "west", slot: "Chiều", time: "16:45", type: "view", name: "Đồi Vọng Cảnh ngắm hoàng hôn sông Hương", query: "Đồi Vọng Cảnh Huế", tip: "Góc nhìn khúc uốn sông Hương đẹp nhất Huế" },
         { id: "hu16", zone: "west", slot: "Chiều", time: "17:30", type: "cafe", name: "Cà phê ven sông đường Lê Lợi / Kim Long", query: "Chùa Thiên Mụ Huế", tip: "Ăn thêm bánh ướt thịt nướng Huyền Anh ở Kim Long" },
-        // Phía Đông (4)
         { id: "hu17", zone: "east", slot: "Chiều", time: "14:30", type: "view", name: "Rừng ngập mặn Rú Chá (Phá Tam Giang)", query: "Rú Chá Huế", tip: "Con đường bê tông xuyên rừng cây ngập mặn rất lạ" },
         { id: "hu18", zone: "east", slot: "Chiều", time: "16:00", type: "view", name: "Bãi biển Thuận An / Làng bích họa Ngư Mỹ Thạnh", query: "Biển Thuận An Huế", tip: "Gần đầm phá, gió biển cực thoáng" },
         { id: "hu19", zone: "east", slot: "Chiều", time: "16:45", type: "eat", name: "Hoàng hôn Đầm Chuồn & Bánh xèo cá kình nhà chòi", query: "Đầm Chuồn Huế", tip: "Ngồi nhà chòi giữa mặt đầm ăn hải sản tươi cực rẻ" },
@@ -432,11 +421,65 @@
         { id: "md9", zone: "east", slot: "Chiều", time: "14:30", type: "play", name: "Tham quan vườn dâu, vườn cam & Farm nông nghiệp sạch", query: "Khu 37 Hộ Măng Đen", tip: "Tự hái trái cây tươi theo mùa" },
         { id: "md10", zone: "east", slot: "Chiều", time: "16:30", type: "cafe", name: "Glamprose / Cafe ngắm hoàng hôn thung lũng", query: "Glamprose Măng Đen", tip: "Ánh nắng chiều xuyên rừng cực đẹp" }
       ]
+    },
+
+    sapa: {
+      id: "sapa",
+      name: "Sa Pa, Lào Cai",
+      cityShort: "Sa Pa, Lào Cai",
+      cityMatch: ["sa pa", "sapa", "lào cai", "lao cai", "fansipan"],
+      zones: [
+        { id: "center", name: "Trung tâm · Nhà thờ Đá / Sun Plaza / Fansipan", axis: "center", lat: 22.3364, lng: 103.8438 },
+        { id: "south", name: "Thung lũng Mường Hoa · Cát Cát / Tả Van / Lao Chải", axis: "south", lat: 22.3030, lng: 103.8920 },
+        { id: "west", name: "Hướng Tây · Thác Bạc / Đèo Ô Quy Hồ", axis: "west", lat: 22.3530, lng: 103.7710 }
+      ],
+      items: [
+        { id: "sp1", zone: "center", slot: "Sáng", time: "07:00", type: "eat", name: "Cốn sủi Ông Há & Phở nóng trung tâm Sa Pa", query: "Cốn sủi Ông Há Sa Pa", tip: "Ấm bụng ngay buổi sáng se lạnh" },
+        { id: "sp2", zone: "center", slot: "Sáng", time: "08:00", type: "play", name: "Sun Plaza → Tàu Mường Hoa → Cáp treo Đỉnh Fansipan", query: "Sun World Fansipan Legend Sa Pa", tip: "Mang áo giữ nhiệt, đi sáng sớm đỡ xếp hàng" },
+        { id: "sp3", zone: "center", slot: "Chiều", time: "15:00", type: "cafe", name: "Viettrekking Coffee / Coong Cafe ngắm tàu leo núi", query: "Viettrekking Coffee Sa Pa", tip: "Góc ngắm thung lũng mây nổi tiếng nhất Sa Pa" },
+        { id: "sp4", zone: "center", slot: "Chiều", time: "16:30", type: "view", name: "Hồ Sa Pa & Quảng trường Nhà thờ Đá", query: "Nhà thờ Đá Sa Pa", tip: "Ngay trung tâm, dễ đi bộ dạo mát" },
+        { id: "sp5", zone: "center", slot: "Tối", time: "19:00", type: "eat", name: "Lẩu cá hồi / Lẩu gà đen & Đồ nướng Chợ đêm Sa Pa", query: "Chợ đêm Sa Pa", tip: "Ăn kèm rau cải mèo và hạt dẻ nóng" },
+        { id: "sp6", zone: "south", slot: "Sáng", time: "08:30", type: "view", name: "Bản Cát Cát & Suối Tiên Sa", query: "Bản Cát Cát Sa Pa", tip: "Đi sáng đỡ đông khách đoàn, mang giày bám tốt" },
+        { id: "sp7", zone: "south", slot: "Trưa", time: "11:30", type: "eat", name: "Cơm bản nướng view ruộng bậc thang Lao Chải – Tả Van", query: "Bản Tả Van Sa Pa", tip: "Không gian yên bình nhìn thẳng ra thung lũng" },
+        { id: "sp8", zone: "south", slot: "Chiều", time: "14:30", type: "cafe", name: "Dạo Bản Tả Van & Cà phê Sailing / Lá Dao view ruộng", query: "Lá Dao Spa Tả Van Sa Pa", tip: "Cực thoáng dịp cuối tuần, tránh xô bồ trung tâm" },
+        { id: "sp9", zone: "south", slot: "Chiều", time: "16:30", type: "play", name: "Tắm lá thuốc người Dao Đỏ hồi sức", query: "Lá Dao Spa Tả Van Sa Pa", tip: "Ngâm bồn gỗ lá thuốc nóng hổi hết mỏi chân" },
+        { id: "sp10", zone: "west", slot: "Sáng", time: "08:30", type: "view", name: "Thác Bạc & Thác Tình Yêu", query: "Thác Bạc Sa Pa", tip: "Nằm thẳng trên tuyến đường lên đỉnh đèo" },
+        { id: "sp11", zone: "west", slot: "Chiều", time: "15:30", type: "view", name: "Cổng Trời Ô Quy Hồ & Cầu Kính Rồng Mây", query: "Đèo Ô Quy Hồ Sa Pa", tip: "Tứ đại đỉnh đèo, săn mây hoàng hôn cực đẹp" },
+        { id: "sp12", zone: "west", slot: "Chiều", time: "17:00", type: "cafe", name: "Cà phê đỉnh đèo & Ăn trứng nướng, cơm lam nóng", query: "Cổng Trời Ô Quy Hồ Sa Pa", tip: "Gió lạnh trên đỉnh đèo ăn đồ nướng cực đã" }
+      ]
+    },
+
+    hanoi: {
+      id: "hanoi",
+      name: "Hà Nội",
+      cityShort: "Hà Nội",
+      cityMatch: ["hà nội", "ha noi", "hoàn kiếm", "hồ tây"],
+      zones: [
+        { id: "center", name: "Hoàn Kiếm · Phố Cổ / Hồ Gươm", axis: "center", lat: 21.0285, lng: 105.8542 },
+        { id: "west", name: "Ba Đình – Hồ Tây · Lăng Bác / Văn Miếu / Hoàng hôn Hồ Tây", axis: "west", lat: 21.0450, lng: 105.8240 },
+        { id: "east", name: "Long Biên – Gia Lâm · Làng gốm Bát Tràng", axis: "east", lat: 20.9775, lng: 105.9150 }
+      ],
+      items: [
+        { id: "hn1", zone: "center", slot: "Sáng", time: "07:00", type: "eat", name: "Phở Bát Đàn / Phở Thìn Lò Đúc", query: "Phở Bát Đàn Hà Nội", tip: "Đi sớm trước 8h đỡ xếp hàng" },
+        { id: "hn2", zone: "center", slot: "Sáng", time: "08:30", type: "cafe", name: "Cà phê trứng Giảng (Nguyễn Hữu Huân)", query: "Cà phê Giảng Hà Nội", tip: "Nên thử bản nóng cho đúng vị truyền thống" },
+        { id: "hn3", zone: "center", slot: "Trưa", time: "11:45", type: "eat", name: "Bún chả Đắc Kim / Hàng Quạt", query: "Bún chả Hàng Quạt Hà Nội", tip: "Thịt nướng than thơm lừng ngay trong ngõ Phố Cổ" },
+        { id: "hn4", zone: "center", slot: "Chiều", time: "15:30", type: "view", name: "Nhà Thờ Lớn, Kem Tràng Tiền & Vòng quanh Hồ Gươm", query: "Hồ Hoàn Kiếm Hà Nội", tip: "Uống trà chanh Nhà Thờ & ăn cốm làng Vòng" },
+        { id: "hn5", zone: "center", slot: "Tối", time: "19:00", type: "eat", name: "Chả cá Lã Vọng / Bún đậu & Foodtour Phố Cổ", query: "Chả cá Thăng Long Hà Nội", tip: "Dạo Phố đi bộ Hồ Gươm mở tối T6–CN" },
+        { id: "hn6", zone: "center", slot: "Tối", time: "20:30", type: "play", name: "Chợ đêm Hàng Đào – Đồng Xuân & Phố Tạ Hiện", query: "Phố Tạ Hiện Hà Nội", tip: "Ăn nộm bò khô, chè bốn mùa, bánh rán nóng" },
+        { id: "hn7", zone: "west", slot: "Sáng", time: "07:30", type: "view", name: "Viếng Lăng Bác, Chùa Một Cột & Hoàng Thành Thăng Long", query: "Lăng Chủ tịch Hồ Chí Minh Hà Nội", tip: "Mặc trang phục lịch sự qua đầu gối, có tay" },
+        { id: "hn8", zone: "west", slot: "Trưa", time: "11:30", type: "eat", name: "Phở cuốn Ngũ Xã / Bánh tôm Hồ Tây", query: "Phố Ngũ Xã Hà Nội", tip: "Ngay sát hồ Trúc Bạch rất thoáng" },
+        { id: "hn9", zone: "west", slot: "Chiều", time: "14:00", type: "view", name: "Văn Miếu Quốc Tử Giám & Phố Phan Đình Phùng", query: "Văn Miếu Quốc Tử Giám Hà Nội", tip: "Hàng cây sấu cổ thụ chụp ảnh siêu thơ" },
+        { id: "hn10", zone: "west", slot: "Chiều", time: "16:30", type: "view", name: "Chùa Trấn Quốc & Đạp xe đón hoàng hôn Hồ Tây", query: "Chùa Trấn Quốc Hà Nội", tip: "Dọc đường Trích Sài – Quảng An gió lộng cực chill" },
+        { id: "hn11", zone: "west", slot: "Tối", time: "19:30", type: "cafe", name: "Ăn tối & Cà phê acoustic ven Hồ Tây", query: "Đường Quảng An Hồ Tây Hà Nội", tip: "Yên tĩnh hơn hẳn khu Hoàn Kiếm cuối tuần" },
+        { id: "hn12", zone: "east", slot: "Sáng", time: "08:30", type: "play", name: "Làng gốm Bát Tràng (Tự nặn gốm & Bảo tàng Gốm)", query: "Làng gốm Bát Tràng Hà Nội", tip: "Hoạt động cặp đôi cực vui, hợp cuối tuần" },
+        { id: "hn13", zone: "east", slot: "Trưa", time: "12:00", type: "eat", name: "Ăn đặc sản Canh măng mực Bát Tràng / Bún chả", query: "Chợ gốm Bát Tràng Hà Nội", tip: "Quán ngay gần chợ gốm" },
+        { id: "hn14", zone: "east", slot: "Chiều", time: "15:00", type: "view", name: "Cầu Long Biên ngắm sông Hồng lúc nắng xế", query: "Cầu Long Biên Hà Nội", tip: "Tiện ghé trên đường từ Gia Lâm về Phố Cổ" }
+      ]
     }
   };
 
   const ROUTE_STATE = {
-    activeModalTab: "routes", // "routes" | "homestay"
+    activeModalTab: "routes",
     destId: "dalat",
     activeZoneFilter: "ALL",
     activeTypeFilter: "ALL",
@@ -451,7 +494,7 @@
     selectedIds: [],
     targetTripId: "",
     targetDateVal: "",
-    existingActs: [], // Hoạt động đã có của chuyến đi để chống trùng ngày
+    existingActs: [],
     isSaving: false
   };
 
@@ -485,12 +528,13 @@
     if (t.includes("phú yên") || t.includes("phu yen") || t.includes("tuy hòa")) return "phuyen";
     if (t.includes("ninh bình") || t.includes("ninh binh") || t.includes("tràng an")) return "ninhbinh";
     if (t.includes("măng đen") || t.includes("mang den") || t.includes("kon tum")) return "mangden";
+    if (t.includes("sa pa") || t.includes("sapa") || t.includes("fansipan")) return "sapa";
+    if (t.includes("hà nội") || t.includes("ha noi") || t.includes("hồ gươm")) return "hanoi";
     return "dalat";
   }
 
   // =========================================================
-  // 1. MỞ TIKTOK CHUẨN LAPTOP/ANDROID + ẨN NÚT TÌM HOMESTAY THỪA
-  //    + GỠ KHUNG CUỘN KÉP TRONG "GỢI Ý THEO NGÀY"
+  // 1. MỞ TIKTOK CHUẨN + ẨN NÚT HOMESTAY THỪA (ĐÚNG ID THẬT)
   // =========================================================
 
   function openTikTokSmart(keyword) {
@@ -498,8 +542,7 @@
     if (!clean) return;
     const encoded = encodeURIComponent(clean);
     const webUrl = `https://www.tiktok.com/search?q=${encoded}`;
-    const ua = navigator.userAgent || "";
-    if (/android/i.test(ua)) {
+    if (/android/i.test(navigator.userAgent || "")) {
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(clean).catch(() => {});
       toast(`Đang mở app TikTok (đã copy sẵn "${clean}")`, "info");
       window.location.href = `intent://www.tiktok.com/search?q=${encoded}#Intent;scheme=https;package=com.ss.android.ugc.trill;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
@@ -511,7 +554,13 @@
   function hideHomestaySearchChips(root = document) {
     const links = root.querySelectorAll("a[href], button.explore-chip");
     links.forEach((el) => {
-      if (el.closest("#sr-modal, #places-list, #budget-list, #place-modal, #expense-modal, #tp-companion-box")) return;
+      if (
+        el.closest(
+          "#sr-modal, #places-grid, #expenses-list, #tab-places, #tab-budget, #tab-discover, #tab-emails, #place-modal, #expense-modal, #tp-companion-box"
+        )
+      ) {
+        return;
+      }
       const href = (el.getAttribute("href") || "").toLowerCase();
       const txt = (el.textContent || "").trim().toLowerCase();
       const isHomestaySearch =
@@ -521,18 +570,12 @@
     });
   }
 
-  // Thay khối cuộn kép cồng kềnh trong "Gợi ý theo ngày" bằng 1 thanh nút chuyển sạch gọn
   function injectCompactShortcutInSuggestModal() {
     document.getElementById("sr-inline-catalog")?.remove();
 
     let modal = document.getElementById("suggest-modal");
-    if (!modal || modal.classList.contains("hidden")) {
-      const openModals = document.querySelectorAll(".modal:not(.hidden)");
-      modal = Array.from(openModals).find(
-        (m) => m.id !== "sr-modal" && m.id !== "planner-modal" && m.id !== "disc-detail-modal" && (m.textContent || "").includes("Tìm quán mới trend")
-      );
-    }
-    if (!modal || modal.querySelector("#sr-suggest-shortcut")) return;
+    if (!modal || modal.classList.contains("hidden")) return;
+    if (modal.querySelector("#sr-suggest-shortcut")) return;
 
     const footerTarget = modal.querySelector(".modal-box") || modal;
     const bar = document.createElement("div");
@@ -545,7 +588,6 @@
       </button>
     `;
 
-    // Chèn ngay phía trên nút Đóng của modal gợi ý
     const closeActions = footerTarget.querySelector(".modal-actions");
     if (closeActions && closeActions.parentNode) closeActions.parentNode.insertBefore(bar, closeActions);
     else footerTarget.appendChild(bar);
@@ -555,7 +597,7 @@
       if (typeof SuggestState !== "undefined" && Array.isArray(SuggestState.dayPlans)) {
         const idx = Number(SuggestState.selectedDayIndex) || 0;
         const p = SuggestState.dayPlans[idx];
-        if (p && (p.date || p.dateStr)) presetDate = p.date || p.dateStr;
+        if (p && (p.dateStr || p.date)) presetDate = p.dateStr || p.date;
       }
       modal.classList.add("hidden");
       openSmartRouteModal(presetDate);
@@ -563,8 +605,8 @@
   }
 
   function installGlobalLinkPatcher() {
-    if (window._smartRouteLinkPatchV4) return;
-    window._smartRouteLinkPatchV4 = true;
+    if (window._smartRouteLinkPatchV5) return;
+    window._smartRouteLinkPatchV5 = true;
 
     document.addEventListener(
       "click",
@@ -719,363 +761,135 @@
   }
 
   // =========================================================
-  // 3. CSS & GIAO DIỆN 2 TAB SẠCH GỌN (KHÔNG RỐI MẮT)
+  // 3. CSS & GIAO DIỆN 2 TAB SẠCH GỌN (ĐẦY ĐỦ DARK MODE)
   // =========================================================
 
   function injectSmartRouteStyles() {
-    if (document.getElementById("smart-route-v4-styles")) return;
+    if (document.getElementById("smart-route-v5-styles")) return;
     const style = document.createElement("style");
-    style.id = "smart-route-v4-styles";
+    style.id = "smart-route-v5-styles";
     style.textContent = `
-      /* Thanh chuyển gọn thay cho khung cuộn kép ở "Gợi ý theo ngày" */
       .sr-shortcut-bar {
-        margin-top: 12px;
-        padding: 10px 14px;
-        border-radius: 12px;
-        background: #edf6ff;
-        border: 1.5px dashed #8bc3fb;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        flex-wrap: wrap;
-        font-size: 0.82rem;
-        font-weight: 700;
-        color: #134a87;
+        margin-top: 12px; padding: 10px 14px; border-radius: 12px;
+        background: #edf6ff; border: 1.5px dashed #8bc3fb;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 10px; flex-wrap: wrap; font-size: 0.82rem; font-weight: 700; color: #134a87;
       }
 
       #sr-modal .modal-box.modal-xl {
-        max-width: 920px;
-        width: 96vw;
-        max-height: 92vh;
-        padding: 16px 20px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
+        max-width: 920px; width: 96vw; max-height: 92vh; padding: 16px 20px;
+        display: flex; flex-direction: column; gap: 10px;
       }
 
-      /* Thanh trạng thái Homestay + chọn tỉnh 1 dòng siêu gọn */
       .sr-top-strip {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        flex-wrap: wrap;
-        padding: 9px 13px;
-        border-radius: 12px;
-        background: #f2f8ff;
-        border: 1px solid #cce3fb;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        flex-wrap: wrap; padding: 9px 13px; border-radius: 12px;
+        background: #f2f8ff; border: 1px solid #cce3fb;
       }
-
-      .sr-top-left {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        flex: 1;
-        min-width: 200px;
-      }
-
+      .sr-top-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 200px; }
       .sr-top-left select {
-        padding: 6px 10px;
-        border-radius: 9px;
-        border: 1.5px solid #bdddfd;
-        background: #ffffff;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.82rem;
-        font-weight: 800;
-        color: #0f2f54;
+        padding: 6px 10px; border-radius: 9px; border: 1.5px solid #bdddfd; background: #ffffff;
+        font-family: 'Nunito', sans-serif; font-size: 0.82rem; font-weight: 800; color: #0f2f54;
       }
+      .sr-home-summary { font-size: 0.8rem; font-weight: 700; color: #1a4b80; display: inline-flex; align-items: center; gap: 6px; }
 
-      .sr-home-summary {
-        font-size: 0.8rem;
-        font-weight: 700;
-        color: #1a4b80;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-
-      /* Thanh 2 tab gọn */
       .sr-mode-tabs {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 6px;
-        background: #edf5fd;
-        padding: 4px;
-        border-radius: 12px;
-        border: 1px solid #d2e6fa;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+        background: #edf5fd; padding: 4px; border-radius: 12px; border: 1px solid #d2e6fa;
       }
-
       .sr-mode-btn {
-        border: none;
-        background: transparent;
-        color: #466585;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.84rem;
-        font-weight: 800;
-        padding: 8px 10px;
-        border-radius: 9px;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
+        border: none; background: transparent; color: #466585; font-family: 'Nunito', sans-serif;
+        font-size: 0.84rem; font-weight: 800; padding: 8px 10px; border-radius: 9px; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       }
-
       .sr-mode-btn.active {
-        background: linear-gradient(135deg, #1d84ec, #48a7ff);
-        color: #ffffff;
+        background: linear-gradient(135deg, #1d84ec, #48a7ff); color: #ffffff;
         box-shadow: 0 3px 10px rgba(29, 132, 236, 0.22);
       }
 
-      /* Khung nội dung cuộn duy nhất (display: block để không bao giờ bị ép 0px) */
-      .sr-body-scroll {
-        display: block;
-        overflow-y: auto;
-        flex: 1 1 auto;
-        min-height: 0;
-        padding-right: 4px;
-      }
-
-      .sr-toolbar-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-bottom: 10px;
-      }
-
-      .sr-zone-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-bottom: 8px;
-      }
+      .sr-body-scroll { display: block; overflow-y: auto; flex: 1 1 auto; min-height: 0; padding-right: 4px; }
+      .sr-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+      .sr-zone-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 
       .sr-zone-btn {
-        border: 1.5px solid #cfe4fa;
-        background: #f8fbff;
-        color: #1a4d80;
-        border-radius: 999px;
-        padding: 5px 11px;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.78rem;
-        font-weight: 800;
-        cursor: pointer;
+        border: 1.5px solid #cfe4fa; background: #f8fbff; color: #1a4d80; border-radius: 999px;
+        padding: 5px 11px; font-family: 'Nunito', sans-serif; font-size: 0.78rem; font-weight: 800; cursor: pointer;
       }
-
-      .sr-zone-btn.active {
-        background: #1d84ec;
-        border-color: #1d84ec;
-        color: #ffffff;
-      }
+      .sr-zone-btn.active { background: #1d84ec; border-color: #1d84ec; color: #ffffff; }
 
       .sr-type-btn {
-        border: 1px solid #d5e7fa;
-        background: #ffffff;
-        color: #365778;
-        border-radius: 999px;
-        padding: 4px 10px;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.75rem;
-        font-weight: 800;
-        cursor: pointer;
+        border: 1px solid #d5e7fa; background: #ffffff; color: #365778; border-radius: 999px;
+        padding: 4px 10px; font-family: 'Nunito', sans-serif; font-size: 0.75rem; font-weight: 800; cursor: pointer;
       }
-
-      .sr-type-btn.active {
-        background: #0f3d73;
-        border-color: #0f3d73;
-        color: #ffffff;
-      }
+      .sr-type-btn.active { background: #0f3d73; border-color: #0f3d73; color: #ffffff; }
 
       .sr-warn-banner {
-        margin-bottom: 10px;
-        padding: 9px 13px;
-        border-radius: 11px;
-        background: #fffbeb;
-        border: 1.5px solid #fcd34d;
-        color: #92400e;
-        font-size: 0.81rem;
-        line-height: 1.45;
+        margin-bottom: 10px; padding: 9px 13px; border-radius: 11px;
+        background: #fffbeb; border: 1.5px solid #fcd34d; color: #92400e; font-size: 0.81rem; line-height: 1.45;
       }
-
       .sr-ok-banner {
-        margin-bottom: 10px;
-        padding: 9px 13px;
-        border-radius: 11px;
-        background: #ecfdf5;
-        border: 1.5px solid #86efac;
-        color: #065f46;
-        font-size: 0.81rem;
-        line-height: 1.45;
+        margin-bottom: 10px; padding: 9px 13px; border-radius: 11px;
+        background: #ecfdf5; border: 1.5px solid #86efac; color: #065f46; font-size: 0.81rem; line-height: 1.45;
       }
 
-      .sr-items-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 9px;
-      }
-
+      .sr-items-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
       .sr-item-card {
-        border: 1.5px solid #dcebfa;
-        border-radius: 12px;
-        padding: 10px 12px;
-        background: #ffffff;
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
+        border: 1.5px solid #dcebfa; border-radius: 12px; padding: 10px 12px;
+        background: #ffffff; display: flex; flex-direction: column; gap: 5px;
       }
+      .sr-item-card.selected { border-color: #1d84ec; background: #eef6ff; box-shadow: 0 3px 10px rgba(29, 132, 236, 0.13); }
+      .sr-item-card.already-scheduled { opacity: 0.78; background: #f8fafc; }
 
-      .sr-item-card.selected {
-        border-color: #1d84ec;
-        background: #eef6ff;
-        box-shadow: 0 3px 10px rgba(29, 132, 236, 0.13);
-      }
-
-      .sr-item-card.already-scheduled {
-        opacity: 0.78;
-        background: #f8fafc;
-      }
-
-      .sr-item-check {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        cursor: pointer;
-      }
-
-      .sr-item-check input {
-        margin-top: 3px;
-        width: 16px;
-        height: 16px;
-        accent-color: #1d84ec;
-        flex-shrink: 0;
-      }
-
-      .sr-item-name {
-        font-family: 'Quicksand', sans-serif;
-        font-weight: 700;
-        font-size: 0.9rem;
-        color: #0f2f54;
-        line-height: 1.3;
-      }
-
-      .sr-item-tags {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        flex-wrap: wrap;
-        font-size: 0.71rem;
-        font-weight: 800;
-      }
-
+      .sr-item-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+      .sr-item-check input { margin-top: 3px; width: 16px; height: 16px; accent-color: #1d84ec; flex-shrink: 0; }
+      .sr-item-name { font-family: 'Quicksand', sans-serif; font-weight: 700; font-size: 0.9rem; color: #0f2f54; line-height: 1.3; }
+      .sr-item-tags { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 0.71rem; font-weight: 800; }
       .sr-tag-slot { padding: 2px 7px; border-radius: 999px; background: #e0f2fe; color: #0369a1; }
       .sr-tag-zone { padding: 2px 7px; border-radius: 999px; background: #f1f5f9; color: #475569; }
       .sr-tag-used { padding: 2px 7px; border-radius: 999px; background: #dcfce7; color: #15803d; }
-
       .sr-item-tip { font-size: 0.76rem; color: #54718e; line-height: 1.35; }
-
-      .sr-item-links {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-wrap: wrap;
-        margin-top: 2px;
-      }
+      .sr-item-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 
       .sr-mini-btn {
-        border: 1px solid #c7e0fb;
-        background: #ffffff;
-        color: #165ca8;
-        border-radius: 999px;
-        padding: 3px 9px;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.72rem;
-        font-weight: 800;
-        text-decoration: none;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
+        border: 1px solid #c7e0fb; background: #ffffff; color: #165ca8; border-radius: 999px;
+        padding: 3px 9px; font-family: 'Nunito', sans-serif; font-size: 0.72rem; font-weight: 800;
+        text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
       }
       .sr-mini-btn:hover { background: #1d84ec; border-color: #1d84ec; color: #fff; }
       .sr-mini-btn.tiktok { color: #0f172a; border-color: #cbd5e1; }
       .sr-mini-btn.tiktok:hover { background: #0f172a; border-color: #0f172a; color: #fff; }
 
-      /* Tab 2: Cài đặt Homestay & Tìm quán gần */
       .sr-home-panel {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        padding: 14px 16px;
-        border-radius: 14px;
-        background: #f6faff;
-        border: 1px solid #d2e6fa;
+        display: flex; flex-direction: column; gap: 12px; padding: 14px 16px;
+        border-radius: 14px; background: #f6faff; border: 1px solid #d2e6fa;
       }
-
       .sr-addr-row { display: flex; gap: 8px; align-items: stretch; }
       .sr-addr-row input { flex: 1; min-width: 0; }
 
       .sr-coord-pill {
-        margin-top: 6px;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 10px;
-        border-radius: 999px;
-        font-size: 0.76rem;
-        font-weight: 800;
+        margin-top: 6px; display: inline-flex; align-items: center; gap: 6px;
+        padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 800;
       }
       .sr-coord-pill.exact { background: #dcfce7; color: #15803d; }
       .sr-coord-pill.zone { background: #e0f2fe; color: #0369a1; }
 
-      .sr-nearby-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-        gap: 8px;
-      }
-
+      .sr-nearby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
       .sr-nearby-card {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 12px;
-        border-radius: 11px;
-        background: #ffffff;
-        border: 1.5px solid #cde4fb;
-        color: #124882;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.81rem;
-        font-weight: 800;
-        text-decoration: none;
+        display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 11px;
+        background: #ffffff; border: 1.5px solid #cde4fb; color: #124882;
+        font-family: 'Nunito', sans-serif; font-size: 0.81rem; font-weight: 800; text-decoration: none;
       }
       .sr-nearby-card:hover { background: #1d84ec; border-color: #1d84ec; color: #ffffff; }
       .sr-nearby-card.pin-primary { background: linear-gradient(135deg, #1d84ec, #48a7ff); border-color: #1d84ec; color: #ffffff; }
 
-      /* Footer dính dưới cùng */
       .sr-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        flex-wrap: wrap;
-        padding-top: 10px;
-        border-top: 1px solid #d6e9fc;
-        flex-shrink: 0;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #d6e9fc; flex-shrink: 0;
       }
-
       .sr-footer-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
       .sr-footer select {
-        padding: 7px 11px;
-        border-radius: 999px;
-        border: 1.5px solid #cde5fd;
-        background: #fafdff;
-        font-family: 'Nunito', sans-serif;
-        font-size: 0.81rem;
-        font-weight: 700;
-        color: #123458;
+        padding: 7px 11px; border-radius: 999px; border: 1.5px solid #cde5fd; background: #fafdff;
+        font-family: 'Nunito', sans-serif; font-size: 0.81rem; font-weight: 700; color: #123458;
       }
 
       @media (max-width: 720px) {
@@ -1087,19 +901,25 @@
         .sr-footer-group .btn, .sr-footer-group select { flex: 1; }
       }
 
-      /* Tương thích Dark Mode */
+      /* Dark Mode trọn bộ cho smart-route */
       html.dark-mode .sr-top-strip, html.dark-mode .sr-home-panel, html.dark-mode .sr-mode-tabs, html.dark-mode .sr-shortcut-bar {
         background: #182b47 !important; border-color: #29466e !important; color: #dbeafe !important;
       }
+      html.dark-mode .sr-mode-btn:not(.active) { color: #94b2d4 !important; }
       html.dark-mode .sr-item-card, html.dark-mode .sr-nearby-card:not(.pin-primary) {
         background: #132238 !important; border-color: #243b5e !important; color: #e2eeff !important;
       }
-      html.dark-mode .sr-item-card.selected {
-        background: #1b365d !important; border-color: #60a5fa !important;
-      }
-      html.dark-mode .sr-item-name, html.dark-mode .sr-home-summary { color: #f0f7ff !important; }
+      html.dark-mode .sr-item-card.selected { background: #1b365d !important; border-color: #60a5fa !important; }
+      html.dark-mode .sr-item-card.already-scheduled { background: #0f1c30 !important; }
+      html.dark-mode .sr-item-name, html.dark-mode .sr-home-summary, html.dark-mode .sr-home-panel strong { color: #f0f7ff !important; }
       html.dark-mode .sr-item-tip { color: #a6bdd6 !important; }
-      html.dark-mode .sr-type-btn:not(.active) { background: #1b3152 !important; border-color: #2e4d78 !important; color: #dbeafe !important; }
+      html.dark-mode .sr-zone-btn:not(.active), html.dark-mode .sr-type-btn:not(.active), html.dark-mode .sr-mini-btn {
+        background: #1b3152 !important; border-color: #2e4d78 !important; color: #dbeafe !important;
+      }
+      html.dark-mode .sr-tag-zone { background: #203759 !important; color: #cbd5e1 !important; }
+      html.dark-mode .sr-tag-slot { background: #14365c !important; color: #7dd3fc !important; }
+      html.dark-mode .sr-warn-banner { background: #2b2314 !important; border-color: #78531b !important; color: #fde68a !important; }
+      html.dark-mode .sr-ok-banner { background: #102a22 !important; border-color: #1f6b50 !important; color: #a7f3d0 !important; }
     `;
     document.head.appendChild(style);
   }
@@ -1124,7 +944,6 @@
           <button type="button" class="icon-btn" data-close-sr="true"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
-        <!-- Dòng trạng thái siêu gọn: Chọn tỉnh + Trạng thái Homestay -->
         <div class="sr-top-strip">
           <div class="sr-top-left">
             <select id="sr-dest-select" aria-label="Chọn điểm đến">${destOptions}</select>
@@ -1135,7 +954,6 @@
           </button>
         </div>
 
-        <!-- 2 Tab gọn gàng -->
         <div class="sr-mode-tabs" role="tablist">
           <button type="button" class="sr-mode-btn active" data-sr-tab="routes">
             🗺️ 1. Chọn tuyến &amp; Hoạt động
@@ -1145,10 +963,8 @@
           </button>
         </div>
 
-        <!-- Nội dung cuộn duy nhất -->
         <div id="sr-body-scroll" class="sr-body-scroll"></div>
 
-        <!-- Thanh tác vụ dính đáy -->
         <div class="sr-footer">
           <div class="sr-footer-group">
             <a id="sr-open-route-maps" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">
@@ -1200,7 +1016,6 @@
 
     document.getElementById("sr-push-itin-btn").addEventListener("click", pushSelectedRouteToItinerary);
 
-    // Gắn 1 event delegation sạch cho toàn bộ nội dung cuộn
     const body = document.getElementById("sr-body-scroll");
     body.addEventListener("click", (e) => {
       const zBtn = e.target.closest("[data-sr-zone]");
@@ -1402,7 +1217,7 @@
           </div>
 
           <div style="border-top:1px dashed #c2defb;padding-top:10px;">
-            <div style="font-size:0.81rem;font-weight:800;color:#14569e;margin-bottom:8px;">
+            <div style="font-size:0.81rem;font-weight:800;margin-bottom:8px;">
               📍 Tìm nhanh trên Google Maps xung quanh Homestay (đã khóa khung, không nhảy về TP.HCM):
             </div>
             <div class="sr-nearby-grid">
@@ -1418,7 +1233,6 @@
       return;
     }
 
-    // TAB 1: CHỌN TUYẾN & HOẠT ĐỘNG SẠCH GỌN
     const zoneMap = {};
     cat.zones.forEach((z) => { zoneMap[z.id] = z.name; });
     const originStr = getDirectionsOriginString();
@@ -1434,7 +1248,7 @@
       <div id="sr-live-banner"></div>
 
       <div class="sr-toolbar-row">
-        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.79rem;font-weight:800;color:#1b4f87;cursor:pointer;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.79rem;font-weight:800;cursor:pointer;">
           <input type="checkbox" id="sr-hide-used-cb" ${ROUTE_STATE.hideScheduledOtherDays ? "checked" : ""} style="width:15px;height:15px;accent-color:#1d84ec;">
           Ẩn điểm đã có trong lịch trình
         </label>
@@ -1495,7 +1309,6 @@
   function autoPickSameCorridor() {
     const cat = getCurrentCatalog();
     const targetZone = ROUTE_STATE.activeZoneFilter !== "ALL" ? ROUTE_STATE.activeZoneFilter : ROUTE_STATE.homestayZone || cat.zones[0].id;
-    // Ưu tiên chọn các điểm CHƯA xuất hiện ở ngày khác
     const freshSame = cat.items.filter((i) => i.zone === targetZone && !findScheduledDayLabel(i));
     const poolSame = freshSame.length >= 3 ? freshSame : cat.items.filter((i) => i.zone === targetZone);
     const poolCenter = cat.items.filter((i) => i.zone === "center" && !findScheduledDayLabel(i));
@@ -1622,6 +1435,7 @@
         ? trips.find((t) => t.id === AppState.selectedTripId)
         : null) || trips[0] || null;
 
+    const prevDest = ROUTE_STATE.destId;
     ROUTE_STATE.activeModalTab = "routes";
     ROUTE_STATE.homestayAddress = ""; ROUTE_STATE.homestayZone = "center";
     ROUTE_STATE.homestayLat = null; ROUTE_STATE.homestayLng = null;
@@ -1637,7 +1451,12 @@
         ROUTE_STATE.homestayLat = activeTrip.homestayLat; ROUTE_STATE.homestayLng = activeTrip.homestayLng;
         ROUTE_STATE.coordSource = activeTrip.homestayCoordSource || "exact";
       }
+      if (typeof AppState !== "undefined" && activeTrip.id === AppState.selectedTripId && Array.isArray(AppState.activities)) {
+        ROUTE_STATE.existingActs = AppState.activities;
+      }
     }
+
+    if (ROUTE_STATE.destId !== prevDest) ROUTE_STATE.selectedIds = [];
 
     if (!ROUTE_STATE.homestayAddress) {
       try {
@@ -1660,8 +1479,7 @@
     renderSmartRouteUI();
     document.getElementById("sr-modal").classList.remove("hidden");
 
-    // Tải nhanh các hoạt động đã có trong chuyến để gắn nhãn "✓ Đã có ở Ngày X"
-    if (ROUTE_STATE.targetTripId && typeof db !== "undefined" && db) {
+    if (ROUTE_STATE.existingActs.length === 0 && ROUTE_STATE.targetTripId && typeof db !== "undefined" && db) {
       try {
         const snap = await db.collection("trips").doc(ROUTE_STATE.targetTripId).collection("activities").get();
         ROUTE_STATE.existingActs = snap.docs.map((d) => d.data() || {});
@@ -1703,8 +1521,8 @@
     }
   }
 
-  if (typeof window.renderTripDetail === "function" && !window._smartRouteWrappedV4) {
-    window._smartRouteWrappedV4 = true;
+  if (typeof window.renderTripDetail === "function" && !window._smartRouteWrappedV5) {
+    window._smartRouteWrappedV5 = true;
     const _orig = window.renderTripDetail;
     window.renderTripDetail = function () { _orig(); injectSmartRouteButtons(); };
   }
