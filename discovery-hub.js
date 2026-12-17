@@ -1,8 +1,9 @@
 // =========================================================
-// TAB KHÁM PHÁ — CHỈ GIỮ THƯ VIỆN LỊCH TRÌNH TỰ TÚC (discovery-hub.js v2)
-// - Đã xóa toàn bộ ngăn "Hẹn hò & Quán ngon"
-// - Sửa triệt để lỗi .disc-day-block bị Flexbox ép cao 0px (ẩn danh sách từng ngày)
-// - Đồng bộ mục Đã lưu trên Firestore & tạo chuyến đi thật 1 chạm
+// TAB KHÁM PHÁ — THƯ VIỆN LỊCH TRÌNH TỰ TÚC (discovery-hub.js v3)
+// - Sửa lỗi chồng tab khi chuyển từ "Gửi thư" sang "Khám phá"
+// - Bọc <span> cho nút tab khớp bố cục mobile với index.html
+// - Sửa lỗi gõ tiếng Việt có dấu trong ô tìm kiếm bị nhảy con trỏ
+// - Gọi selectTrip() sau khi tạo chuyến để nạp ngay danh sách hoạt động
 // =========================================================
 
 (() => {
@@ -697,7 +698,7 @@
     budgetFilter: "ALL",
     onlySaved: false,
     activeItinId: "",
-    activeDayIdx: 0, // -1 = Tất cả ngày
+    activeDayIdx: 0,
     modalChecklistDone: {},
     savedIds: new Set(),
     unsubSaved: null,
@@ -730,14 +731,10 @@
     window.open(webUrl, "_blank", "noopener,noreferrer");
   }
 
-  // =========================================================
-  // 1. CSS (ĐÃ SỬA TRIỆT ĐỂ LỖI .disc-day-block BỊ ÉP 0PX)
-  // =========================================================
-
   function injectDiscoveryStyles() {
-    if (document.getElementById("disc-v2-styles")) return;
+    if (document.getElementById("disc-v3-styles")) return;
     const style = document.createElement("style");
-    style.id = "disc-v2-styles";
+    style.id = "disc-v3-styles";
     style.textContent = `
       #tab-discover:not(.active) { display: none !important; }
       #tab-discover.active { display: block; }
@@ -809,33 +806,16 @@
       }
       .disc-card-btn.primary { background: linear-gradient(135deg, #1d84ec, #4aa5ff); border-color: #1d84ec; color: #fff; }
 
-      /* MODAL CHI TIẾT — FIX DỨT ĐIỂM LỖI ÉP CHIỀU CAO 0PX */
       #disc-detail-modal .modal-box.modal-xl {
-        max-width: 900px;
-        width: 96vw;
-        max-height: 92vh;
-        padding: 18px 22px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
+        max-width: 900px; width: 96vw; max-height: 92vh; padding: 18px 22px;
+        display: flex; flex-direction: column; gap: 12px;
       }
 
-      /* Đổi sang display: block để các khối con KHÔNG BAO GIỜ bị flex-shrink ép xẹp xuống 0px */
       .disc-modal-scroll {
-        display: block !important;
-        overflow-y: auto;
-        flex: 1 1 auto;
-        min-height: 0;
-        padding-right: 4px;
+        display: block !important; overflow-y: auto; flex: 1 1 auto; min-height: 0; padding-right: 4px;
       }
-
-      .disc-modal-scroll > * {
-        margin-bottom: 14px;
-      }
-
-      .disc-modal-scroll > *:last-child {
-        margin-bottom: 4px;
-      }
+      .disc-modal-scroll > * { margin-bottom: 14px; }
+      .disc-modal-scroll > *:last-child { margin-bottom: 4px; }
 
       .disc-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
       .disc-kpi-card { background: #f5faff; border: 1px solid #d5e8fc; border-radius: 13px; padding: 11px 13px; }
@@ -857,31 +837,17 @@
       .disc-day-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 
       .disc-day-block {
-        display: block;
-        width: 100%;
-        height: auto;
-        border: 1px solid #d7e8fb;
-        border-radius: 14px;
-        background: #ffffff;
-        margin-bottom: 12px;
-        overflow: visible;
+        display: block; width: 100%; height: auto; border: 1px solid #d7e8fb;
+        border-radius: 14px; background: #ffffff; margin-bottom: 12px; overflow: visible;
       }
-
       .disc-day-title {
-        padding: 10px 14px;
-        background: #edf6ff;
-        border-bottom: 1px solid #d7e8fb;
-        border-radius: 13px 13px 0 0;
+        padding: 10px 14px; background: #edf6ff; border-bottom: 1px solid #d7e8fb; border-radius: 13px 13px 0 0;
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         font-family: 'Quicksand', sans-serif; font-weight: 700; font-size: 0.93rem; color: #103c6e;
       }
 
       .disc-step-list { padding: 6px 14px; display: block; }
-
-      .disc-step-row {
-        display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-        padding: 10px 0; border-bottom: 1px dashed #e2eefb;
-      }
+      .disc-step-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px dashed #e2eefb; }
       .disc-step-row:last-child { border-bottom: none; }
       .disc-step-left { flex: 1; min-width: 0; }
       .disc-step-meta { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; flex-wrap: wrap; }
@@ -925,10 +891,6 @@
     `;
     document.head.appendChild(style);
   }
-
-  // =========================================================
-  // 2. LƯU & ĐỒNG BỘ DANH SÁCH LỊCH TRÌNH ĐÃ LƯU
-  // =========================================================
 
   function loadSavedLocal() {
     try {
@@ -975,19 +937,13 @@
     renderDiscoveryContent();
   }
 
-  // =========================================================
-  // 3. DỰNG TAB "KHÁM PHÁ" (CHỈ LỊCH TRÌNH MẪU)
-  // =========================================================
-
   function mountDiscoveryTab() {
     if (document.getElementById("tab-discover")) return;
 
     const navSample =
-      document.querySelector('.tab-btn[data-tab="albums"]') ||
       document.querySelector('.tab-btn[data-tab="places"]') ||
       document.querySelector(".tab-btn");
     const panelSample =
-      document.getElementById("tab-albums") ||
       document.getElementById("tab-places") ||
       document.getElementById("tab-itinerary");
 
@@ -997,7 +953,7 @@
     tabBtn.type = "button";
     tabBtn.className = "tab-btn";
     tabBtn.dataset.tab = "discover";
-    tabBtn.innerHTML = `<i class="fa-solid fa-compass"></i> Khám phá`;
+    tabBtn.innerHTML = `<i class="fa-solid fa-compass"></i><span>Khám phá</span>`;
 
     const emailsBtn = document.querySelector('.tab-btn[data-tab="emails"]');
     if (emailsBtn && emailsBtn.parentNode === navSample.parentNode) {
@@ -1018,10 +974,7 @@
 
     tabBtn.addEventListener("click", () => {
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel, [id^='tab-']").forEach((p) => {
-        if (p.id === "tab-emails") return;
-        p.classList.remove("active");
-      });
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
       tabBtn.classList.add("active");
       panel.classList.add("active");
       panel.classList.remove("hidden");
@@ -1146,12 +1099,12 @@
     `;
   }
 
-  function renderDiscoveryContent() {
+  function renderDiscoveryContent(skipFilters = false) {
     const grid = document.getElementById("disc-grid");
     const countEl = document.getElementById("disc-count-label");
     if (!grid) return;
 
-    renderFiltersBar();
+    if (!skipFilters) renderFiltersBar();
     const q = DiscState.search.trim().toLowerCase();
 
     const list = ITINERARY_LIBRARY.filter((it) => {
@@ -1425,7 +1378,12 @@
       });
       await batch.commit();
 
-      if (typeof AppState !== "undefined") AppState.selectedTripId = tripRef.id;
+      if (typeof selectTrip === "function") {
+        selectTrip(tripRef.id, "ALL");
+      } else if (typeof AppState !== "undefined") {
+        AppState.selectedTripId = tripRef.id;
+      }
+
       document.getElementById("disc-detail-modal").classList.add("hidden");
       document.querySelector('.tab-btn[data-tab="itinerary"]')?.click();
       toast(`Đã tạo chuyến "${it.dest} ${it.duration}" kèm toàn bộ lịch trình & checklist! 🎉`, "success");
@@ -1474,10 +1432,7 @@
     root.addEventListener("input", (e) => {
       if (e.target && e.target.id === "disc-search-input") {
         DiscState.search = e.target.value;
-        const pos = e.target.selectionStart;
-        renderDiscoveryContent();
-        const inp = document.getElementById("disc-search-input");
-        if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (err) {} }
+        renderDiscoveryContent(true);
       }
     });
 
