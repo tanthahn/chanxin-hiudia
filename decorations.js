@@ -1,10 +1,8 @@
 // =========================================================
-// TRANG TRÍ DỊU NHẸ & TRÌNH PHÁT NHẠC YOUTUBE (decorations.js v3)
-// - Giữ nguyên 100% giao diện Laptop (> 768px)
-// - Tối ưu riêng cho điện thoại (<= 768px): nhấc toàn bộ nút & cây thông lên trên
-//   thanh menu đáy, thu gọn dây đèn LED không che nút bấm
-// - Sửa triệt để lỗi nhạc YouTube đứng yên trên Android: nạp sẵn API, khung phát
-//   kích thước chuẩn ngay trong bảng nhạc, đóng bảng không ngắt nhạc
+// TRANG TRÍ DỊU NHẸ & TRÌNH PHÁT NHẠC YOUTUBE (decorations.js v4)
+// - Giữ nguyên 100% giao diện Laptop (> 768px) & tối ưu điện thoại (<= 768px)
+// - Tự động dừng phát nhạc YouTube khi thiết bị khác xóa hết playlist hoặc xóa bài đang phát
+// - Hoàn thiện Dark Mode cho bảng nhạc, menu hiệu ứng & bong bóng lời chúc
 // =========================================================
 
 (() => {
@@ -75,13 +73,13 @@
   }
 
   // =========================================================
-  // 1. CSS (LAPTOP GIỮ NGUYÊN · ĐIỆN THOẠI TỐI ƯU KHÔNG CHE MENU)
+  // 1. CSS (LAPTOP GIỮ NGUYÊN · MOBILE TỐI ƯU · DARK MODE ĐẦY ĐỦ)
   // =========================================================
 
   function injectDecorStyles() {
-    if (document.getElementById("decor-v3-styles")) return;
+    if (document.getElementById("decor-v4-styles")) return;
     const style = document.createElement("style");
-    style.id = "decor-v3-styles";
+    style.id = "decor-v4-styles";
     style.textContent = `
       #decor-canvas {
         position: fixed;
@@ -384,7 +382,6 @@
         pointer-events: none !important;
       }
 
-      /* Khung phát YouTube kích thước chuẩn ngay trong bảng nhạc (Android yêu cầu >= 200px) */
       .ym-player-box {
         width: 100%;
         height: 158px;
@@ -579,41 +576,38 @@
 
       .ym-note { font-size: 0.72rem; color: #64748b; line-height: 1.38; }
 
-      /* ========================================================
-         TỐI ƯU RIÊNG CHO ĐIỆN THOẠI (<= 768px) — KHÔNG ĐỤNG LAPTOP
-         ======================================================== */
+      /* Dark Mode trọn bộ cho decorations.js */
+      html.dark-mode .decor-speech {
+        background: #182b47 !important;
+        border-color: #29466e !important;
+        color: #e2eeff !important;
+      }
+      html.dark-mode #decor-tree-hide {
+        background: #132238 !important;
+        border-color: #2e4d78 !important;
+        color: #cbd5e1 !important;
+      }
+      html.dark-mode .decor-menu-title,
+      html.dark-mode .ym-vol-wrap {
+        color: #94b2d4 !important;
+      }
+      html.dark-mode .decor-opt-btn:not(.active):hover {
+        background: #1b3152 !important;
+      }
+      html.dark-mode .ym-now-label { color: #7dd3fc !important; }
+      html.dark-mode .ym-item:hover { background: #1f3759 !important; border-color: #3b82f6 !important; }
+      html.dark-mode .ym-add-form { border-color: #29466e !important; }
+      html.dark-mode .ym-player-box { border-color: #29466e !important; }
+
+      /* TỐI ƯU RIÊNG CHO ĐIỆN THOẠI (<= 768px) — KHÔNG ĐỤNG LAPTOP */
       @media (max-width: 768px) {
-        /* Chừa khoảng trống cuộn ở đáy để nội dung không bị che bởi thanh menu + nút nổi */
-        body {
-          padding-bottom: 120px !important;
-        }
+        body { padding-bottom: 120px !important; }
 
-        /* Dây đèn LED siêu gọn sát mép trên cùng, không che nút Timeline / Lịch */
-        #decor-garland {
-          height: 18px;
-          padding: 0 8px;
-          opacity: 0.85;
-        }
+        #decor-garland { height: 18px; padding: 0 8px; opacity: 0.85; }
+        .decor-wire { top: -15px; height: 18px; }
+        .decor-bulb { width: 6px; height: 9px; margin-top: 3px; }
+        .decor-bulb::before { top: -2px; left: 1px; width: 4px; height: 3px; }
 
-        .decor-wire {
-          top: -15px;
-          height: 18px;
-        }
-
-        .decor-bulb {
-          width: 6px;
-          height: 9px;
-          margin-top: 3px;
-        }
-
-        .decor-bulb::before {
-          top: -2px;
-          left: 1px;
-          width: 4px;
-          height: 3px;
-        }
-
-        /* Nhấc Dock Hiệu ứng & Nhạc lên TRÊN thanh menu đáy (Lịch trình · Chi phí · Địa điểm) */
         #decor-dock {
           left: 10px;
           bottom: calc(78px + env(safe-area-inset-bottom, 0px));
@@ -626,38 +620,21 @@
           box-shadow: 0 4px 12px rgba(18, 62, 112, 0.16);
         }
 
-        /* Nhấc Cây thông Noel lên TRÊN tab Địa điểm và thu gọn vừa mắt */
         #decor-tree-wrap {
           right: 8px;
           bottom: calc(76px + env(safe-area-inset-bottom, 0px));
         }
 
-        #decor-tree-btn {
-          width: 54px;
-          height: 66px;
-        }
-
-        #decor-tree-hide {
-          width: 19px;
-          height: 19px;
-          font-size: 11px;
-        }
-
-        .decor-speech {
-          max-width: 185px;
-          font-size: 0.74rem;
-          padding: 7px 10px;
-        }
+        #decor-tree-btn { width: 54px; height: 66px; }
+        #decor-tree-hide { width: 19px; height: 19px; font-size: 11px; }
+        .decor-speech { max-width: 185px; font-size: 0.74rem; padding: 7px 10px; }
 
         #decor-music-panel {
           width: calc(100vw - 20px);
           max-width: 340px;
           max-height: 68vh;
         }
-
-        .ym-player-box {
-          height: 150px;
-        }
+        .ym-player-box { height: 150px; }
       }
     `;
     document.head.appendChild(style);
@@ -745,7 +722,6 @@
           <button type="button" id="ym-close-btn" style="border:none;background:transparent;cursor:pointer;font-size:0.95rem;color:#64748b;" title="Thu gọn (nhạc vẫn phát)">✕</button>
         </div>
 
-        <!-- Khung phát YouTube trực tiếp (chống lỗi Android đứng yên) -->
         <div id="ym-player-box" class="ym-player-box is-empty">
           <div id="decor-yt-player">Dán link YouTube bên dưới để nghe nhạc chung 🎵</div>
         </div>
@@ -1042,7 +1018,7 @@
   }
 
   // =========================================================
-  // 4. TRÌNH PHÁT NHẠC YOUTUBE (TỐI ƯU ANDROID CHROME & PWA)
+  // 4. TRÌNH PHÁT NHẠC YOUTUBE (TỰ DỪNG KHI XÓA SẠCH PLAYLIST)
   // =========================================================
 
   function extractYouTubeId(url) {
@@ -1082,24 +1058,56 @@
     }
   }
 
+  function stopPlaybackCleanly() {
+    music.isPlaying = false;
+    music.pendingVideoId = "";
+    if (music.player && music.playerReady) {
+      try { music.player.stopVideo(); } catch (e) {}
+    }
+  }
+
   function subscribeFirestoreTracks() {
     if (typeof db === "undefined" || !db) return;
     if (music.unsubFirestore) music.unsubFirestore();
     music.unsubFirestore = db.collection("settings").doc("musicPlaylist").onSnapshot(
       (doc) => {
-        if (doc.exists && doc.data() && Array.isArray(doc.data().tracks)) {
-          music.tracks = doc.data().tracks;
-          try { localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(music.tracks)); } catch (e) {}
-          if (music.currentIndex >= music.tracks.length) music.currentIndex = 0;
+        if (!doc.exists || !doc.data() || !Array.isArray(doc.data().tracks)) return;
+
+        const prevTrackId = music.tracks[music.currentIndex]?.videoId || "";
+        music.tracks = doc.data().tracks;
+        try { localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(music.tracks)); } catch (e) {}
+
+        // Nếu máy khác xóa sạch danh sách -> dừng phát ngay lập tức
+        if (music.tracks.length === 0) {
+          music.currentIndex = 0;
+          stopPlaybackCleanly();
           renderMusicUI();
-          if (music.tracks.length > 0 && !music.player) {
-            preloadYouTubeAPI(false);
-          } else if (music.tracks.length > 0 && music.playerReady && !music.isPlaying) {
-            try {
-              const curId = music.player.getVideoData ? music.player.getVideoData().video_id : "";
-              if (!curId) music.player.cueVideoById(music.tracks[music.currentIndex].videoId);
-            } catch (e) {}
+          return;
+        }
+
+        // Giữ đúng vị trí bài đang nghe nếu còn trong danh sách, hoặc dừng nếu đúng bài đang phát bị xóa
+        if (prevTrackId) {
+          const newIdx = music.tracks.findIndex((t) => t.videoId === prevTrackId);
+          if (newIdx >= 0) {
+            music.currentIndex = newIdx;
+          } else {
+            music.currentIndex = Math.min(music.currentIndex, music.tracks.length - 1);
+            if (music.isPlaying) stopPlaybackCleanly();
           }
+        } else if (music.currentIndex >= music.tracks.length) {
+          music.currentIndex = 0;
+        }
+
+        renderMusicUI();
+        if (!music.player) {
+          preloadYouTubeAPI(false);
+        } else if (music.playerReady && !music.isPlaying) {
+          try {
+            const curId = music.player.getVideoData ? music.player.getVideoData().video_id : "";
+            if (!curId || !music.tracks.some((t) => t.videoId === curId)) {
+              music.player.cueVideoById(music.tracks[music.currentIndex].videoId);
+            }
+          } catch (e) {}
         }
       },
       () => {}
@@ -1185,9 +1193,16 @@
             music.isPlaying = false;
             renderMusicUI();
           } else if (ev.data === YTState.ENDED) {
-            if (music.loopOne) playTrackAt(music.currentIndex);
-            else if (music.tracks.length > 1) playTrackAt((music.currentIndex + 1) % music.tracks.length);
-            else playTrackAt(0);
+            if (music.tracks.length === 0) {
+              stopPlaybackCleanly();
+              renderMusicUI();
+            } else if (music.loopOne) {
+              playTrackAt(music.currentIndex);
+            } else if (music.tracks.length > 1) {
+              playTrackAt((music.currentIndex + 1) % music.tracks.length);
+            } else {
+              playTrackAt(0);
+            }
           }
         },
         onError: (ev) => {
@@ -1501,8 +1516,7 @@
         music.tracks.splice(idx, 1);
         if (music.tracks.length === 0) {
           music.currentIndex = 0;
-          music.isPlaying = false;
-          if (music.player && music.playerReady) { try { music.player.stopVideo(); } catch (err) {} }
+          stopPlaybackCleanly();
         } else if (wasCurrent) {
           music.currentIndex = idx % music.tracks.length;
           if (music.isPlaying) playTrackAt(music.currentIndex);
